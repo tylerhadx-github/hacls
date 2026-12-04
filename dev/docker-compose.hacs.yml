@@ -1,0 +1,16 @@
+# Throwaway Home Assistant for testing the HACS install path. Not for production.
+# Put HACS in dev/ha-config-hacs/custom_components/hacs first (download hacs.zip from
+# https://github.com/hacs/integration/releases), then:
+#   docker compose -f dev/docker-compose.hacs.yml up -d
+# Open http://localhost:8123, add HACS (it needs a GitHub device login), add this repository as a custom
+# repository of category Integration, and download HACLS. Nothing from this repo is mounted, so the
+# result is exactly what a user gets.
+services:
+  homeassistant:
+    image: ghcr.io/home-assistant/home-assistant:stable
+    container_name: hacls-dev-ha-hacs
+    ports:
+      - "8123:8123"
+    volumes:
+      - ./ha-config-hacs:/config
+    restart: "no"

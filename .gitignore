@@ -1,0 +1,66 @@
+# Backend
+backend/bin/
+backend/obj/
+backend/**/bin/
+backend/**/obj/
+backend/**/wwwroot/
+backend/uploads/
+backend/**/*.user
+backend/**/*.suo
+
+# Frontend
+frontend/node_modules/
+frontend/dist/
+frontend/.vscode/
+frontend/.yarn/install-state.gz
+playlist-player/frontend/dist/
+
+# Uploads
+uploads/
+*.mp3
+*.wav
+*.m4a
+*.flac
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Docker
+.env
+.env.local
+*.env.local
+docker-compose.override.yml
+
+# Logs
+*.log
+
+
+# Private reference material for study (never commit video, audio, or sequences)
+reference/
+tools/bin/
+
+# HACLS integration build output (built by scripts/build-designer, shipped in the release zip)
+custom_components/hacls/www/
+dist/
+
+# Secrets and local config
+.env.*
+!.env.example
+*.pem
+*.key
+*.pfx
+*.zip
+*.tar.gz
+
+# Local Home Assistant test instance
+dev/ha-config/
+
+frontend/.yarn/cache/

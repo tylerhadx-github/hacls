@@ -1,0 +1,7 @@
+{
+  "name": "HACLS",
+  "homeassistant": "2024.7.0",
+  "zip_release": true,
+  "filename": "hacls.zip",
+  "render_readme": true
+}

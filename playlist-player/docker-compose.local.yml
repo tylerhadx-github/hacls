@@ -1,0 +1,35 @@
+version: '3.8'
+
+services:
+  playlist-player:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: playlist-player:latest
+    container_name: playlist-player
+    ports:
+      - "5002:5002"
+    volumes:
+      - ./playlists:/app/playlists
+      - ./logs:/app/logs
+      - ./songs:/app/songs
+    env_file:
+      - .env.local
+    environment:
+      - ASPNETCORE_ENVIRONMENT=Production
+      - PORT=${PORT:-5002}
+      - MQTT_HOST=${MQTT_HOST:-host.docker.internal}
+      - MQTT_PORT=${MQTT_PORT:-1883}
+      - MQTT_USERNAME=${MQTT_USERNAME}
+      - MQTT_PASSWORD=${MQTT_PASSWORD}
+      - MQTT_LISTEN_TOPIC=${MQTT_LISTEN_TOPIC:-christmas/lights/play}
+      - SONGS_PATH=${SONGS_PATH:-/app/songs}
+      - PLAYLISTS_PATH=${PLAYLISTS_PATH:-/app/playlists}
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:5002/api/nowplaying/state"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+

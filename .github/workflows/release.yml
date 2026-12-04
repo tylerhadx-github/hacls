@@ -1,0 +1,33 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Check the tag matches the manifest version
+        run: |
+          version="$(python3 -c "import json;print(json.load(open('custom_components/hacls/manifest.json'))['version'])")"
+          if [ "v$version" != "${GITHUB_REF_NAME}" ]; then
+            echo "Tag ${GITHUB_REF_NAME} does not match manifest version v$version" >&2
+            exit 1
+          fi
+      - run: corepack enable
+      - name: Build the Designer and package
+        run: bash scripts/build-designer.sh
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "${GITHUB_REF_NAME}" dist/hacls.zip \
+            --title "HACLS ${GITHUB_REF_NAME}" --generate-notes --prerelease

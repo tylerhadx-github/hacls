@@ -1,0 +1,15 @@
+# Throwaway Home Assistant for testing HACLS. Not for production.
+#   docker compose -f dev/docker-compose.yml up -d
+# Then open http://localhost:8123 and create a local test user. The integration folder is mounted read-only.
+services:
+  homeassistant:
+    image: ghcr.io/home-assistant/home-assistant:stable
+    container_name: hacls-dev-ha
+    ports:
+      - "8123:8123"
+    volumes:
+      - ./ha-config:/config
+      - ../custom_components/hacls:/config/custom_components/hacls:ro
+    environment:
+      - TZ=America/Denver
+    restart: "no"

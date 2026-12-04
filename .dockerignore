@@ -1,0 +1,44 @@
+# Git
+.git
+.gitignore
+
+# Documentation
+README.md
+*.md
+
+# Node modules
+**/node_modules
+**/npm-debug.log
+**/yarn-error.log
+
+# Build outputs
+**/dist
+**/build
+**/bin
+**/obj
+**/wwwroot
+
+# IDE
+.vscode
+.idea
+*.suo
+*.user
+*.userosscache
+*.sln.docstates
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Uploads
+uploads/
+*.mp3
+*.wav
+*.m4a
+*.flac
+
+# Docker
+Dockerfile
+docker-compose.yml
+.dockerignore
+

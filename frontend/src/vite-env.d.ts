@@ -1,0 +1,10 @@
+/// <reference types="vite/client" />
+
+/** Injected by vite.config.ts (dev only). The URL and a flag, never the token itself. */
+declare const __HA_DEV_URL__: string
+declare const __HA_DEV_TOKEN_SET__: boolean
+
+/** Injected by vite.config.ts: the validated installation settings (non-secret). In a build, playerBaseUrl is "" and songDelete is "off". */
+declare const __INSTALLATION__: import('./services/installationSettings').InstallationSettings
+/** Injected by vite.config.ts: true in `yarn dev` (Slice 2A), false in every build and preview. */
+declare const __DESIGNER_WRITES__: boolean

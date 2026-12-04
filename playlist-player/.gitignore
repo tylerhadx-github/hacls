@@ -1,0 +1,31 @@
+# Build outputs
+**/bin/
+**/obj/
+**/wwwroot/
+
+# Node modules
+**/node_modules/
+
+# IDE
+.vs/
+.vscode/
+.idea/
+*.user
+*.suo
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Logs
+*.log
+
+# Environment files
+.env
+.env.local
+*.env.local
+
+# Playlists (keep structure, ignore content)
+playlists/*.json
+!playlists/default.json
+

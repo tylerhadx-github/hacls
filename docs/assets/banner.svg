@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="320" viewBox="0 0 1200 320" role="img" aria-label="HACLS: light shows for Home Assistant">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0b1026"/>
+      <stop offset="1" stop-color="#1c1f4a"/>
+    </linearGradient>
+    <linearGradient id="title" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#8ea2ff"/>
+      <stop offset="0.5" stop-color="#c58bff"/>
+      <stop offset="1" stop-color="#ff8fb1"/>
+    </linearGradient>
+    <filter id="glow" x="-50%" y="-50%" width="200%" height="200%">
+      <feGaussianBlur stdDeviation="6" result="b"/>
+      <feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+  </defs>
+  <rect width="1200" height="320" fill="url(#bg)"/>
+  <!-- string of lights -->
+  <path d="M-20 40 Q 150 110 300 55 T 600 60 T 900 55 T 1220 45" fill="none" stroke="#2c3170" stroke-width="3"/>
+  <g filter="url(#glow)">
+    <circle cx="60" cy="70" r="9" fill="#ff5a6e"/>
+    <circle cx="170" cy="92" r="9" fill="#ffd166"/>
+    <circle cx="285" cy="62" r="9" fill="#5be3a1"/>
+    <circle cx="400" cy="58" r="9" fill="#6ea8ff"/>
+    <circle cx="515" cy="72" r="9" fill="#ff5a6e"/>
+    <circle cx="630" cy="62" r="9" fill="#ffd166"/>
+    <circle cx="745" cy="58" r="9" fill="#5be3a1"/>
+    <circle cx="860" cy="62" r="9" fill="#6ea8ff"/>
+    <circle cx="975" cy="58" r="9" fill="#ff5a6e"/>
+    <circle cx="1090" cy="52" r="9" fill="#ffd166"/>
+  </g>
+  <text x="600" y="190" text-anchor="middle" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="96" font-weight="800" letter-spacing="8" fill="url(#title)">HACLS</text>
+  <text x="600" y="240" text-anchor="middle" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="26" fill="#b9c0f0">An easy light show generator for Home Assistant</text>
+  <text x="600" y="282" text-anchor="middle" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="18" fill="#7f86c8">Design on a 3D house. Sync to the music. Control your lights locally.</text>
+</svg>

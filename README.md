@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/assets/banner.svg" alt="HACLS: an easy light show generator for Home Assistant" width="100%">
+  <img src="https://raw.githubusercontent.com/tylerhadx-github/hacls/main/docs/assets/banner.svg" alt="HACLS: an easy light show generator for Home Assistant" width="100%">
 </p>
 
 <p align="center">
@@ -21,7 +21,7 @@ HACLS turns a song and a few lights into a timed, music-synced light show. Place
 > **Status: 0.1.0, early.** This first release puts the Designer in your Home Assistant sidebar. The playlist player, the public now-playing page and the setup wizards still run as the Docker apps in this repo and are moving into the integration. Read [Current limitations](#current-limitations) before you install.
 
 <p align="center">
-  <img src="docs/assets/designer-3d-house.png" alt="The HACLS Designer showing the 3D house at night" width="360">
+  <img src="https://raw.githubusercontent.com/tylerhadx-github/hacls/main/docs/assets/designer-3d-house.png" alt="The HACLS Designer showing the 3D house at night" width="360">
 </p>
 
 ## Contents

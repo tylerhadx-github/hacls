@@ -64,3 +64,4 @@ dist/
 dev/ha-config/
 
 frontend/.yarn/cache/
+dev/ha-config-hacs/

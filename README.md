@@ -87,7 +87,7 @@ Open <http://localhost:8123>, create a test user, and add the integration. Remov
 ## Using it
 
 1. Open **HACLS** in the sidebar.
-2. In **Configure Lights**, open **HA Connection** and enter your Home Assistant URL and a long-lived access token (create one on your Home Assistant profile page). Then **Import from HA** to bring in your lights, and place them on the house.
+2. In **Configure Lights**, **Import from HA** to bring in your lights, and place them on the house. The Designer talks to Home Assistant with the login you are already signed in with, so there is nothing to paste. (Running the Designer outside Home Assistant with Docker still asks for a long-lived access token.)
 3. Load a saved show or a Home Assistant script, edit the timeline, and export.
 
 ## Public page (the URL visitors open)
@@ -113,7 +113,7 @@ Two things to know:
 Be aware of these before you rely on it:
 
 - **Song analysis is not in the integration yet.** Analyzing a new audio file needs the .NET analyzer from this repo (`docker compose up` in the repo root, port 5000). Browser-side analysis is on the roadmap. Until then, the sidebar Designer can configure lights, import and edit saved shows and scripts, and export, but cannot analyze a new song by itself.
-- **The Designer uses a pasted long-lived token** stored in your browser. Sign-in through Home Assistant's own auth is planned.
+- **The Designer's HA connection** inside the HACLS panel uses your existing Home Assistant login through same-origin authenticated views, so no token is stored. Running the Designer standalone (Docker, or a dev server) still asks for a pasted long-lived token.
 - **The player and public page are Docker apps for now.** They are not installed by HACS. The page URL and access mode are recorded in the integration's settings, but the page itself still runs separately until the Python player lands.
 - **One house style.** The 3D house is a split-level with a 2-car garage. More styles are planned.
 - Tested only against Home Assistant 2026.12 in a scratch container. No automated tests cover the integration yet.

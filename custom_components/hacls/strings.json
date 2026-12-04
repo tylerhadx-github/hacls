@@ -17,7 +17,7 @@
       },
       "domain": {
         "title": "Your domain",
-        "description": "Point your domain (or DDNS host) at the player page on port 5003 through your reverse proxy. The saved page URL is https://<domain>.",
+        "description": "Point your domain (or DDNS host) at the player page on port 5003 through your reverse proxy. The saved page URL is that domain with https in front of it.",
         "data": {
           "domain": "Domain"
         }
@@ -60,7 +60,7 @@
       },
       "domain": {
         "title": "Your domain",
-        "description": "Point your domain (or DDNS host) at the player page on port 5003 through your reverse proxy. The saved page URL is https://<domain>.",
+        "description": "Point your domain (or DDNS host) at the player page on port 5003 through your reverse proxy. The saved page URL is that domain with https in front of it.",
         "data": {
           "domain": "Domain"
         }
@@ -86,7 +86,7 @@
       "invalid_topic": "Enter a topic such as christmas/lights/play, without + or #"
     }
   },
-  "entities": {
+  "entity": {
     "sensor": {
       "public_page_url": {
         "name": "Public page URL"

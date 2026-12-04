@@ -1,6 +1,9 @@
 """HACLS: a light show designer for Home Assistant.
 
-This first slice serves the packaged Designer web app as an admin-only sidebar panel.
+Serves the packaged Designer web app as an admin-only sidebar panel, and three authenticated
+HTTP views under `/api/hacls/` so the Designer can reach Home Assistant with the user's own
+login instead of a pasted long-lived access token. See `http.py` for what they expose.
+
 It adds no entities, services, or network listeners of its own.
 """
 
@@ -14,7 +17,12 @@ from homeassistant.components.http import StaticPathConfig
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 
+from homeassistant.const import Platform
+
 from .const import DOMAIN, PANEL_ICON, PANEL_TITLE, PANEL_URL_PATH, STATIC_URL_PATH
+from .http import async_register_views
+
+PLATFORMS: list[Platform] = [Platform.SENSOR]
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -35,10 +43,11 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
     domain_data = hass.data.setdefault(DOMAIN, {})
     if not domain_data.get(_STATIC_REGISTERED):
-        # Static paths cannot be unregistered, so register once per Home Assistant run.
+        # Static paths and view routes cannot be unregistered, so register once per Home Assistant run.
         await hass.http.async_register_static_paths(
             [StaticPathConfig(STATIC_URL_PATH, str(_WWW_DIR), cache_headers=False)]
         )
+        await hass.async_add_executor_job(async_register_views, hass)
         domain_data[_STATIC_REGISTERED] = True
 
     frontend.async_register_built_in_panel(
@@ -50,10 +59,15 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         config={"url": f"{STATIC_URL_PATH}/index.html"},
         require_admin=True,
     )
+    await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     return True
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
-    """Remove the sidebar panel."""
+    """Unload the sensor platform and remove the sidebar panel."""
+    try:
+        unloaded = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
+    except ValueError:
+        unloaded = True
     frontend.async_remove_panel(hass, PANEL_URL_PATH)
-    return True
+    return unloaded

@@ -6,6 +6,11 @@
         <button class="ha-modal-close" aria-label="Close" @click="emit('close')">×</button>
       </div>
       <div class="ha-modal-body">
+        <div v-if="SESSION_MODE" class="session-note">
+          You're viewing the Designer inside Home Assistant, so HACLS uses your existing Home Assistant login.
+          Lights, switches and scripts load through the integration — no URL or token to paste.
+        </div>
+        <template v-else>
         <div class="form-group">
           <label for="ha-url">Home Assistant URL</label>
           <input id="ha-url" v-model.trim="url" type="url" :placeholder="urlPlaceholder" autocomplete="off" />
@@ -27,13 +32,14 @@
           While developing (<code>yarn dev</code>) requests go through the Vite proxy. In a built app, Home Assistant must allow
           this origin via CORS.
         </p>
+        </template>
         <div v-if="status" class="ha-status" :class="status.kind">{{ status.message }}</div>
       </div>
       <div class="ha-modal-footer">
-        <button class="secondary" :disabled="!canSubmit || testing" @click="testConnection">
+        <button class="secondary" :disabled="(!SESSION_MODE && !canSubmit) || testing" @click="testConnection">
           {{ testing ? '⏳ Testing…' : '🔌 Test Connection' }}
         </button>
-        <button :disabled="!canSubmit" @click="save">💾 Save</button>
+        <button :disabled="!SESSION_MODE && !canSubmit" @click="save">💾 Save</button>
         <button class="secondary" @click="emit('close')">Close</button>
       </div>
     </div>
@@ -43,6 +49,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue';
 import { DEV_ENV_TOKEN, homeAssistantService } from '../services/homeAssistantService';
+import { SESSION_MODE, fetchSessionHealth } from '../services/haSessionApi';
 
 const emit = defineEmits<{
   (e: 'close'): void;
@@ -64,6 +71,10 @@ const normalisedConfig = () => ({
 });
 
 onMounted(() => {
+  if (SESSION_MODE) {
+    homeAssistantService.initializeSession();
+    return;
+  }
   const saved = homeAssistantService.loadConfigFromStorage();
   if (saved) {
     url.value = saved.url ?? '';
@@ -72,10 +83,16 @@ onMounted(() => {
 });
 
 const testConnection = async () => {
-  if (!canSubmit.value) return;
+  if (!SESSION_MODE && !canSubmit.value) return;
   testing.value = true;
   status.value = null;
   try {
+    if (SESSION_MODE) {
+      homeAssistantService.initializeSession();
+      await fetchSessionHealth();
+      status.value = { kind: 'success', message: 'Connected via your Home Assistant login' };
+      return;
+    }
     homeAssistantService.initialize(normalisedConfig());
     const result = await homeAssistantService.testConnection();
     status.value = {
@@ -90,6 +107,12 @@ const testConnection = async () => {
 };
 
 const save = () => {
+  if (SESSION_MODE) {
+    homeAssistantService.initializeSession();
+    status.value = { kind: 'success', message: 'Connected via your Home Assistant login' };
+    emit('saved');
+    return;
+  }
   if (!canSubmit.value) return;
   const config = normalisedConfig();
   homeAssistantService.saveConfigToStorage(config);
@@ -170,10 +193,15 @@ const save = () => {
   margin-top: 4px;
 }
 
-.ha-note {
+.ha-note,
+.session-note {
   font-size: 12px;
   color: #a0a0a0;
   line-height: 1.5;
+}
+
+.session-note {
+  color: #c8c8c8;
 }
 
 .ha-note code {

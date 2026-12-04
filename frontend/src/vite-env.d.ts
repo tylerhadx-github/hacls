@@ -8,3 +8,8 @@ declare const __HA_DEV_TOKEN_SET__: boolean
 declare const __INSTALLATION__: import('./services/installationSettings').InstallationSettings
 /** Injected by vite.config.ts: true in `yarn dev` (Slice 2A), false in every build and preview. */
 declare const __DESIGNER_WRITES__: boolean
+
+/** Injected by vite.config.ts (HACLS build only): use the integration's same-origin authenticated views, no pasted token. */
+declare const __HA_SESSION_MODE__: boolean
+/** Injected by vite.config.ts (HACLS build only): base for the authenticated views, e.g. "/api". */
+declare const __HA_SESSION_BASE__: string

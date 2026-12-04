@@ -1,6 +1,7 @@
 import axios, { AxiosInstance } from 'axios';
 import { LightType, getDefaultTransportType, type TransportType } from '../types/models';
 import { installation } from './installation';
+import { SESSION_MODE, fetchSessionEntities, fetchSessionHealth, fetchSessionScripts, fetchSessionScriptConfig } from './haSessionApi';
 
 export interface EntityCapabilities {
   entity_id: string;
@@ -15,6 +16,8 @@ export interface EntityCapabilities {
 export interface HomeAssistantConfig {
   url: string;
   token: string;
+  /** HACLS session mode: same-origin authenticated views, no pasted token. Compiled in only for the HACLS build. */
+  session?: boolean;
 }
 
 export interface HomeAssistantScript {
@@ -183,9 +186,27 @@ class HomeAssistantService {
   /**
    * Initialize the service with Home Assistant connection details
    */
+  /**
+   * Session mode (compiled in only for the HACLS build): use the integration's authenticated views, which
+   * carry the user's own Home Assistant login. `url` and `token` are ignored, so nothing is stored.
+   */
+  initializeSession() {
+    this.config = { url: '', token: '', session: true };
+    this.api = axios.create({ baseURL: '', headers: { 'Content-Type': 'application/json' } });
+  }
+
+  /** True when this instance talks to the integration's session views instead of REST with a token. */
+  private get isSession(): boolean {
+    return this.config?.session === true;
+  }
+
   initialize(config: HomeAssistantConfig) {
+    if (config.session) {
+      this.initializeSession();
+      return;
+    }
     this.config = config;
-    
+
     // Use proxy in development to avoid CORS issues
     // In production, you'd need to configure CORS in Home Assistant
     const isDevelopment = import.meta.env.DEV;
@@ -217,6 +238,29 @@ class HomeAssistantService {
   async discoverEntityCapabilities(): Promise<EntityCapabilities[]> {
     if (!this.api) {
       throw new Error('Service not initialized');
+    }
+
+    if (this.isSession) {
+      try {
+        const entities = await fetchSessionEntities();
+        return entities.map((entity) => {
+          // No select.* rows come through the session view, so no music-mode selects here.
+          const inferredType = inferLightType(entity.entity_id, entity.effects, false);
+          return {
+            entity_id: entity.entity_id,
+            friendly_name: entity.name,
+            effect_list: entity.effects,
+            music_mode_options: [] as string[],
+            inferred_type: inferredType,
+            transport_type: getDefaultTransportType(inferredType),
+          };
+        });
+      } catch (error: any) {
+        if (error.response?.status === 401) {
+          throw new Error('Home Assistant did not accept this browser session. Open the Designer inside Home Assistant.');
+        }
+        throw new Error(`Failed to fetch entity states: ${error.message}`);
+      }
     }
 
     let states: HomeAssistantState[];
@@ -267,6 +311,26 @@ class HomeAssistantService {
     if (!this.api) {
       throw new Error('Service not initialized');
     }
+    if (this.isSession) {
+      try {
+        const entities = await fetchSessionEntities();
+        return entities.map((entity) => ({
+          entity_id: entity.entity_id,
+          state: entity.state,
+          attributes: {
+            friendly_name: entity.name,
+            ...(entity.brightness !== null ? { brightness: entity.brightness } : {}),
+          },
+          last_changed: entity.last_changed,
+          last_updated: entity.last_changed,
+        }));
+      } catch (error: any) {
+        if (error.response?.status === 401) {
+          throw new Error('Home Assistant did not accept this browser session. Open the Designer inside Home Assistant.');
+        }
+        throw new Error(`Failed to fetch entity states: ${error.message}`);
+      }
+    }
     try {
       const response = await this.api.get<HomeAssistantState[]>('/states');
       return Array.isArray(response.data) ? response.data : [];
@@ -284,6 +348,18 @@ class HomeAssistantService {
   async testConnection(): Promise<{ success: boolean; message: string; version?: string }> {
     if (!this.api) {
       return { success: false, message: 'Not initialized. Please configure connection first.' };
+    }
+
+    if (this.isSession) {
+      try {
+        await fetchSessionHealth();
+        return { success: true, message: 'Connected via your Home Assistant login' };
+      } catch (error: any) {
+        if (error.response?.status === 401) {
+          return { success: false, message: 'Home Assistant did not accept this browser session. Open the Designer inside Home Assistant.' };
+        }
+        return { success: false, message: `Connection error: ${error.message}` };
+      }
     }
 
     try {
@@ -313,6 +389,14 @@ class HomeAssistantService {
       throw new Error('Service not initialized');
     }
 
+    if (this.isSession) {
+      try {
+        return await fetchSessionScripts();
+      } catch (error: any) {
+        throw new Error(`Failed to fetch scripts: ${error.message}`);
+      }
+    }
+
     try {
       const response = await this.api.get<HomeAssistantState[]>('/states', { timeout: options.timeout });
       const scripts = response.data
@@ -335,6 +419,15 @@ class HomeAssistantService {
   async getScript(entityId: string): Promise<HomeAssistantScript | null> {
     if (!this.api) {
       throw new Error('Service not initialized');
+    }
+
+    if (this.isSession) {
+      try {
+        const scripts = await fetchSessionScripts();
+        return scripts.find((script) => script.entity_id === entityId) ?? null;
+      } catch (error: any) {
+        throw new Error(`Failed to fetch script: ${error.message}`);
+      }
     }
 
     try {
@@ -361,6 +454,26 @@ class HomeAssistantService {
       throw new Error('Service not initialized');
     }
     const objectId = entityId.replace(/^script\./, '');
+    if (this.isSession) {
+      try {
+        const data = await fetchSessionScriptConfig(objectId);
+        if (!data || !Array.isArray(data.sequence)) {
+          throw new ScriptConfigReadError(`Home Assistant returned no sequence for ${entityId}.`, 'empty');
+        }
+        return data;
+      } catch (error: any) {
+        if (error instanceof ScriptConfigReadError) throw error;
+        const status = error.response?.status;
+        if (status === 401) throw new ScriptConfigReadError('Home Assistant did not accept this browser session. Open the Designer inside Home Assistant.', 'auth');
+        if (status === 404) {
+          throw new ScriptConfigReadError(
+            `Script "${entityId}" has no stored config in HA (only scripts.yaml scripts can be read). Paste its YAML instead.`,
+            'missing'
+          );
+        }
+        throw new ScriptConfigReadError(`Failed to fetch script config for ${entityId}: ${error.message}.`, 'failed');
+      }
+    }
     try {
       const response = await this.api.get<HomeAssistantScriptConfig>(
         `/config/script/config/${encodeURIComponent(objectId)}`,
@@ -446,6 +559,11 @@ class HomeAssistantService {
       throw new Error('Service not initialized');
     }
 
+    if (this.isSession) {
+      // No REST /config without a token. Nothing reads this in session mode.
+      throw new Error('Config reads are not available without a Home Assistant token.');
+    }
+
     try {
       const response = await this.api.get('/config');
       return response.data;
@@ -469,6 +587,9 @@ class HomeAssistantService {
    * Load configuration from localStorage
    */
   loadConfigFromStorage(): HomeAssistantConfig | null {
+    // HACLS build: the integration's own views carry the browser's HA login, so there is no URL
+    // or token to store — and a previously pasted token in localStorage is never used here.
+    if (SESSION_MODE) return { url: '', token: '', session: true };
     try {
       const stored = localStorage.getItem('homeassistant_config');
       if (stored) {

@@ -4,10 +4,93 @@
       "user": {
         "title": "Set up HACLS",
         "description": "This adds the HACLS light show Designer to the sidebar. Only administrators can open it."
+      },
+      "access": {
+        "title": "How is the public page reached?",
+        "description": "The now-playing page visitors open. Choose how they reach it. The Designer itself stays in this sidebar.",
+        "data": {
+          "access_mode": "Access mode"
+        },
+        "data_description": {
+          "access_mode": "lan for your own network only, own_domain for a domain through a reverse proxy, cloudflare_tunnel for a Cloudflare Tunnel hostname."
+        }
+      },
+      "domain": {
+        "title": "Your domain",
+        "description": "Point your domain (or DDNS host) at the player page on port 5003 through your reverse proxy. The saved page URL is https://<domain>.",
+        "data": {
+          "domain": "Domain"
+        }
+      },
+      "player_url": {
+        "title": "Player address",
+        "description": "Optional. The address of the player page on your LAN, for example http://192.168.0.20:5003. Leave empty if you do not want one recorded.",
+        "data": {
+          "player_url": "Player URL"
+        }
+      },
+      "mqtt": {
+        "title": "MQTT",
+        "description": "Shows run over MQTT: the show loop publishes the song on the play topic and the player listens on it. {mqtt_state} For a broker, install and start the Mosquitto broker add-on from Settings > Add-ons, or configure an existing broker for the MQTT integration. The Docker player uses the same broker (MQTT_HOST, MQTT_PORT, and its credentials).",
+        "data": {
+          "mqtt_play_topic": "Play topic"
+        }
       }
+    },
+    "error": {
+      "invalid_domain": "Enter a domain such as lights.example.com",
+      "invalid_url": "Enter a URL starting with http:// or https://",
+      "invalid_topic": "Enter a topic such as christmas/lights/play, without + or #"
     },
     "abort": {
       "already_configured": "HACLS is already set up."
+    }
+  },
+  "options": {
+    "step": {
+      "access": {
+        "title": "How is the public page reached?",
+        "description": "The now-playing page visitors open. Choose how they reach it. The Designer itself stays in this sidebar.",
+        "data": {
+          "access_mode": "Access mode"
+        },
+        "data_description": {
+          "access_mode": "lan for your own network only, own_domain for a domain through a reverse proxy, cloudflare_tunnel for a Cloudflare Tunnel hostname."
+        }
+      },
+      "domain": {
+        "title": "Your domain",
+        "description": "Point your domain (or DDNS host) at the player page on port 5003 through your reverse proxy. The saved page URL is https://<domain>.",
+        "data": {
+          "domain": "Domain"
+        }
+      },
+      "player_url": {
+        "title": "Player address",
+        "description": "Optional. The address of the player page on your LAN, for example http://192.168.0.20:5003. Leave empty if you do not want one recorded.",
+        "data": {
+          "player_url": "Player URL"
+        }
+      },
+      "mqtt": {
+        "title": "MQTT",
+        "description": "Shows run over MQTT: the show loop publishes the song on the play topic and the player listens on it. {mqtt_state} For a broker, install and start the Mosquitto broker add-on from Settings > Add-ons, or configure an existing broker for the MQTT integration. The Docker player uses the same broker (MQTT_HOST, MQTT_PORT, and its credentials).",
+        "data": {
+          "mqtt_play_topic": "Play topic"
+        }
+      }
+    },
+    "error": {
+      "invalid_domain": "Enter a domain such as lights.example.com",
+      "invalid_url": "Enter a URL starting with http:// or https://",
+      "invalid_topic": "Enter a topic such as christmas/lights/play, without + or #"
+    }
+  },
+  "entities": {
+    "sensor": {
+      "public_page_url": {
+        "name": "Public page URL"
+      }
     }
   }
 }

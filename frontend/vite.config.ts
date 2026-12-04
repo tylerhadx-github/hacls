@@ -147,9 +147,24 @@ export default defineConfig(async ({ command, mode, isPreview }) => {
 
   // Every build and preview inlines the settings with `playerBaseUrl` "" and `songDelete` "off", and no write flag,
   // whatever the settings files say (ADR-008 0.1, ADR-007 section 7).
+  // HACLS build: the integration serves same-origin authenticated views under /api/hacls/ (see
+  // custom_components/hacls/http.py), which carry the user's own Home Assistant login. No pasted token, no
+  // URL to type. The Designer auto-connects to them; the token dialog only appears elsewhere.
+  const hacsDefines = hacsBuild
+    ? {
+        __HA_DEV_URL__: JSON.stringify(''),
+        __HA_DEV_TOKEN_SET__: JSON.stringify(false),
+        __HA_SESSION_MODE__: JSON.stringify(true),
+        __HA_SESSION_BASE__: JSON.stringify('/api')
+      }
+    : {}
   const buildDefine = {
     __HA_DEV_URL__: JSON.stringify(''),
     __HA_DEV_TOKEN_SET__: JSON.stringify(false),
+    // Defaults for non-HACLS builds; the HACLS build overrides both below.
+    __HA_SESSION_MODE__: JSON.stringify(false),
+    __HA_SESSION_BASE__: JSON.stringify(''),
+    ...hacsDefines,
     __INSTALLATION__: JSON.stringify(forBuild(installation)),
     __DESIGNER_WRITES__: JSON.stringify(false)
   }

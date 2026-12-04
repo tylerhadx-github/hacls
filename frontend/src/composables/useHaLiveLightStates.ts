@@ -10,7 +10,7 @@ const DESIGNER_LIVE_KEY = 'audioanalyzer_designer_live_preview';
 
 export const isHaConfigured = (): boolean => {
   const config = homeAssistantService.loadConfigFromStorage();
-  return !!config && !!config.url && !!config.token;
+  return !!config && (config.session === true || (!!config.url && !!config.token));
 };
 
 /**

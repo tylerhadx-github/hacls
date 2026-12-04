@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "showWindow": {
+    "start": { "mode": "sunset", "offsetMinutes": 0 },
+    "end": "22:00:00",
+    "guardLeadMinutes": 15
+  },
+  "timeZone": "ha",
+  "mqtt": { "playTopic": "christmas/lights/play" },
+  "playlistLoop": { "id": "", "alias": "Christmas Playlist Loop" },
+  "playlistIndexEntity": "input_number.christmas_playlist_index",
+  "offAutomation": { "id": "", "alias": "" },
+  "gapSeconds": 5,
+  "playerBaseUrl": "",
+  "scriptPrefix": "light_show_",
+  "songDelete": "off"
+}

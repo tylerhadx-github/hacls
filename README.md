@@ -56,6 +56,10 @@ HACLS turns a song and a few lights into a timed, music-synced light show. Place
 
 - Home Assistant 2024.7 or newer, any install type.
 - [HACS](https://hacs.xyz), or the built-in Marketplace in Home Assistant 2026.11 and newer.
+- **MQTT.** Shows run over MQTT, so HACLS checks for it during setup and asks for the play topic (default `christmas/lights/play`). If you do not have a broker yet:
+  1. Install and start the **Mosquitto broker** add-on from **Settings → Add-ons** (or set up a broker you already run).
+  2. Configure the **MQTT** integration if prompted.
+  3. Continue the HACLS setup. The Docker player uses the same broker through `MQTT_HOST`, `MQTT_PORT` and its credentials.
 
 ### With HACS or the Marketplace
 
@@ -86,13 +90,31 @@ Open <http://localhost:8123>, create a test user, and add the integration. Remov
 2. In **Configure Lights**, open **HA Connection** and enter your Home Assistant URL and a long-lived access token (create one on your Home Assistant profile page). Then **Import from HA** to bring in your lights, and place them on the house.
 3. Load a saved show or a Home Assistant script, edit the timeline, and export.
 
+## Public page (the URL visitors open)
+
+The now-playing page your visitors see is a separate app from the Designer. Today it runs as the `playlist-player` Docker container in this repo; it moves into the integration later (see [Roadmap](#roadmap)). Put it behind your reverse proxy or port forward on port 5003, and its URL is the one you record here.
+
+Record that URL in the integration, not in a note nobody finds:
+
+1. Go to **Settings → Devices & services → HACLS → Configure**.
+2. Choose how visitors reach the page:
+   - **LAN only** — your own network. You can also record the player address (for example `http://192.168.0.20:5003`).
+   - **Your own domain** — you run a reverse proxy (for example Caddy) in front of the player. Enter the domain; HACLS saves the page URL as `https://<domain>`.
+   - **Cloudflare Tunnel** — same, but the hostname is a tunnel hostname.
+3. The URL appears as **`sensor.hacls_public_page_url`** ("Public page URL"), so it is visible on dashboards and in the integration page.
+
+Two things to know:
+
+- **Audio through a tunnel:** on a free Cloudflare plan, serving song audio through a tunnel public hostname is not allowed by Cloudflare's terms. Audio on the public page is opt-in and off by default; the now-playing info is not affected.
+- The DNS check, certificate handling and generated proxy config are planned as a setup wizard. Until then, point your proxy or router at port 5003 yourself.
+
 ## Current limitations
 
 Be aware of these before you rely on it:
 
 - **Song analysis is not in the integration yet.** Analyzing a new audio file needs the .NET analyzer from this repo (`docker compose up` in the repo root, port 5000). Browser-side analysis is on the roadmap. Until then, the sidebar Designer can configure lights, import and edit saved shows and scripts, and export, but cannot analyze a new song by itself.
 - **The Designer uses a pasted long-lived token** stored in your browser. Sign-in through Home Assistant's own auth is planned.
-- **The player and public page are Docker apps for now.** They are not installed by HACS.
+- **The player and public page are Docker apps for now.** They are not installed by HACS. The page URL and access mode are recorded in the integration's settings, but the page itself still runs separately until the Python player lands.
 - **One house style.** The 3D house is a split-level with a 2-car garage. More styles are planned.
 - Tested only against Home Assistant 2026.12 in a scratch container. No automated tests cover the integration yet.
 
@@ -109,6 +131,7 @@ A show should not depend on a vendor cloud. HACLS prefers local control (LIFX LA
 ## Roadmap
 
 - [x] Designer as a Home Assistant sidebar panel, installable with HACS
+- [x] Public page URL recorded in the integration entry (access mode + domain, plus a sensor)
 - [ ] Python player inside the integration (now-playing state, schedule, audio streaming)
 - [ ] Browser-side beat analysis
 - [ ] Public now-playing page with a 3D house, audio opt-in and a custom-domain wizard

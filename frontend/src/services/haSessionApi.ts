@@ -260,3 +260,312 @@ export const analyzeSessionAudio = async (file: File): Promise<AudioAnalysisResu
     throw err;
   }
 };
+
+/** True when the integration returned HTTP 404 (endpoint not merged yet). */
+export const isSessionNotFound = (err: unknown): boolean =>
+  axios.isAxiosError(err) && err.response?.status === 404;
+
+const axiosMessage = (err: unknown, fallback: string): string => {
+  if (!axios.isAxiosError(err)) return fallback;
+  const body = err.response?.data;
+  if (typeof body === 'string' && body.trim()) return body.trim();
+  if (body && typeof body === 'object' && typeof (body as { message?: unknown }).message === 'string') {
+    return (body as { message: string }).message;
+  }
+  return err.message || fallback;
+};
+
+// ---------------------------------------------------------------------------
+// Config (GET/PUT /api/hacls/config)
+// ---------------------------------------------------------------------------
+
+export type AudioServingMode = 'off' | 'lan_only' | 'public_ok';
+
+export interface SessionHaclsConfig {
+  version?: number;
+  setupComplete?: boolean;
+  housePackId?: string;
+  audioServing?: AudioServingMode;
+  showWindow?: {
+    start?: { mode?: string; offsetMinutes?: number; time?: string };
+    end?: string;
+    guardLeadMinutes?: number;
+  };
+  timeZone?: string;
+  gapSeconds?: number;
+  lightStartupOffsetSeconds?: number;
+  scriptPrefix?: string;
+  playlistLoopAlias?: string;
+  /** Entry options mirrored into the merged config. */
+  mqtt_play_topic?: string;
+  access_mode?: string;
+  domain?: string;
+  player_url?: string;
+  [key: string]: unknown;
+}
+
+export const putSessionConfig = async (body: Record<string, unknown>): Promise<SessionHaclsConfig> => {
+  if (!SESSION_MODE || BASE === '') throw new Error('HACLS session mode is not available in this build.');
+  try {
+    const { data } = await api.put('/hacls/config', body);
+    if (!isUsableBody(data)) throw new Error('HACLS returned unexpected configuration.');
+    return data as SessionHaclsConfig;
+  } catch (err: unknown) {
+    if (isSessionNotFound(err)) throw new Error('Settings API is not available yet (404).');
+    throw new Error(axiosMessage(err, 'Could not save settings.'));
+  }
+};
+
+// ---------------------------------------------------------------------------
+// Library (list / show CRUD / audio)
+// ---------------------------------------------------------------------------
+
+export interface SessionLibraryShowSummary {
+  id: string;
+  name: string;
+  updatedAt: string;
+  audioFileName?: string;
+  duration?: number;
+  payload?: string;
+}
+
+export interface SessionLibraryIndex {
+  version: number;
+  shows: SessionLibraryShowSummary[];
+}
+
+export const fetchSessionLibrary = async (): Promise<SessionLibraryIndex> => {
+  if (!SESSION_MODE || BASE === '') throw new Error('HACLS session mode is not available in this build.');
+  try {
+    const { data } = await api.get('/hacls/library');
+    if (!isUsableBody(data)) throw new Error('HACLS returned an unexpected library index.');
+    const row = data as Record<string, unknown>;
+    const showsRaw = Array.isArray(row.shows) ? row.shows : [];
+    const shows: SessionLibraryShowSummary[] = [];
+    for (const item of showsRaw) {
+      if (!item || typeof item !== 'object') continue;
+      const s = item as Record<string, unknown>;
+      if (typeof s.id !== 'string') continue;
+      shows.push({
+        id: s.id,
+        name: typeof s.name === 'string' && s.name ? s.name : s.id,
+        updatedAt: typeof s.updatedAt === 'string' ? s.updatedAt : '',
+        audioFileName: toOptionalString(s.audioFileName),
+        duration: typeof s.duration === 'number' ? s.duration : undefined,
+        payload: toOptionalString(s.payload),
+      });
+    }
+    return { version: typeof row.version === 'number' ? row.version : 1, shows };
+  } catch (err: unknown) {
+    if (isSessionNotFound(err)) return { version: 1, shows: [] };
+    throw new Error(axiosMessage(err, 'Could not load the HA library.'));
+  }
+};
+
+export const fetchSessionLibraryShow = async (id: string): Promise<Record<string, unknown>> => {
+  if (!SESSION_MODE || BASE === '') throw new Error('HACLS session mode is not available in this build.');
+  try {
+    const { data } = await api.get(`/hacls/library/shows/${encodeURIComponent(id)}`);
+    if (!isUsableBody(data)) throw new Error('HACLS returned an unexpected show.');
+    return data as Record<string, unknown>;
+  } catch (err: unknown) {
+    if (isSessionNotFound(err)) throw new Error('Show not found in the HA library (404).');
+    throw new Error(axiosMessage(err, 'Could not open the show.'));
+  }
+};
+
+export const putSessionLibraryShow = async (
+  id: string,
+  show: Record<string, unknown>
+): Promise<Record<string, unknown>> => {
+  if (!SESSION_MODE || BASE === '') throw new Error('HACLS session mode is not available in this build.');
+  try {
+    const { data } = await api.put(`/hacls/library/shows/${encodeURIComponent(id)}`, show);
+    if (!isUsableBody(data)) return show;
+    return data as Record<string, unknown>;
+  } catch (err: unknown) {
+    if (isSessionNotFound(err)) throw new Error('HA library API is not available yet (404).');
+    throw new Error(axiosMessage(err, 'Could not save the show to the HA library.'));
+  }
+};
+
+export const deleteSessionLibraryShow = async (id: string, deleteAudio = false): Promise<void> => {
+  if (!SESSION_MODE || BASE === '') throw new Error('HACLS session mode is not available in this build.');
+  try {
+    await api.delete(`/hacls/library/shows/${encodeURIComponent(id)}`, {
+      params: deleteAudio ? { deleteAudio: 1 } : undefined,
+    });
+  } catch (err: unknown) {
+    if (isSessionNotFound(err)) throw new Error('HA library API is not available yet (404).');
+    throw new Error(axiosMessage(err, 'Could not delete the show.'));
+  }
+};
+
+export const putSessionLibraryAudio = async (filename: string, file: Blob): Promise<void> => {
+  if (!SESSION_MODE || BASE === '') throw new Error('HACLS session mode is not available in this build.');
+  const bare = filename.replace(/^.*[/\\]/, '');
+  try {
+    await api.put(`/hacls/library/audio/${encodeURIComponent(bare)}`, file, {
+      headers: { 'Content-Type': file.type || 'application/octet-stream' },
+      timeout: 120_000,
+    });
+  } catch (err: unknown) {
+    if (isSessionNotFound(err)) throw new Error('HA library audio API is not available yet (404).');
+    throw new Error(axiosMessage(err, 'Could not upload audio to the HA library.'));
+  }
+};
+
+// ---------------------------------------------------------------------------
+// Mappings (GET/PUT /api/hacls/mappings)
+// ---------------------------------------------------------------------------
+
+export const fetchSessionMappings = async (): Promise<unknown[]> => {
+  if (!SESSION_MODE || BASE === '') throw new Error('HACLS session mode is not available in this build.');
+  try {
+    const { data } = await api.get('/hacls/mappings');
+    return Array.isArray(data) ? data : [];
+  } catch (err: unknown) {
+    if (isSessionNotFound(err)) return [];
+    throw new Error(axiosMessage(err, 'Could not load song mappings.'));
+  }
+};
+
+export const putSessionMappings = async (mappings: unknown[]): Promise<unknown[]> => {
+  if (!SESSION_MODE || BASE === '') throw new Error('HACLS session mode is not available in this build.');
+  try {
+    const { data } = await api.put('/hacls/mappings', mappings);
+    return Array.isArray(data) ? data : mappings;
+  } catch (err: unknown) {
+    if (isSessionNotFound(err)) throw new Error('Mappings API is not available yet (404).');
+    throw new Error(axiosMessage(err, 'Could not save song mappings.'));
+  }
+};
+
+// ---------------------------------------------------------------------------
+// Schedule (GET/PUT + start/stop)
+// ---------------------------------------------------------------------------
+
+export interface SessionSchedule {
+  version: number;
+  enabled: boolean;
+  playlist: string[];
+  forceOutsideWindow: boolean;
+  /** Optional live status fields when the schedule engine is present. */
+  status?: string;
+  window_active?: boolean;
+  current_show_id?: string | null;
+  next_show_id?: string | null;
+  playlist_index?: number;
+  ends_at?: string | null;
+}
+
+export const fetchSessionSchedule = async (): Promise<SessionSchedule> => {
+  if (!SESSION_MODE || BASE === '') throw new Error('HACLS session mode is not available in this build.');
+  const empty: SessionSchedule = { version: 1, enabled: false, playlist: [], forceOutsideWindow: false };
+  try {
+    const { data } = await api.get('/hacls/schedule');
+    if (!isUsableBody(data)) return empty;
+    const row = data as Record<string, unknown>;
+    return {
+      version: typeof row.version === 'number' ? row.version : 1,
+      enabled: row.enabled === true,
+      playlist: Array.isArray(row.playlist)
+        ? row.playlist.filter((id): id is string => typeof id === 'string')
+        : [],
+      forceOutsideWindow: row.forceOutsideWindow === true,
+      status: toOptionalString(row.status),
+      window_active: typeof row.window_active === 'boolean' ? row.window_active : undefined,
+      current_show_id: typeof row.current_show_id === 'string' ? row.current_show_id : null,
+      next_show_id: typeof row.next_show_id === 'string' ? row.next_show_id : null,
+      playlist_index: typeof row.playlist_index === 'number' ? row.playlist_index : undefined,
+      ends_at: typeof row.ends_at === 'string' ? row.ends_at : null,
+    };
+  } catch (err: unknown) {
+    if (isSessionNotFound(err)) return empty;
+    throw new Error(axiosMessage(err, 'Could not load the schedule.'));
+  }
+};
+
+export const putSessionSchedule = async (schedule: SessionSchedule): Promise<SessionSchedule> => {
+  if (!SESSION_MODE || BASE === '') throw new Error('HACLS session mode is not available in this build.');
+  try {
+    const { data } = await api.put('/hacls/schedule', {
+      version: schedule.version,
+      enabled: schedule.enabled,
+      playlist: schedule.playlist,
+      forceOutsideWindow: schedule.forceOutsideWindow,
+    });
+    if (isUsableBody(data)) {
+      const row = data as Record<string, unknown>;
+      return {
+        ...schedule,
+        enabled: row.enabled === true,
+        playlist: Array.isArray(row.playlist)
+          ? row.playlist.filter((id): id is string => typeof id === 'string')
+          : schedule.playlist,
+        forceOutsideWindow: row.forceOutsideWindow === true,
+      };
+    }
+    return schedule;
+  } catch (err: unknown) {
+    if (isSessionNotFound(err)) throw new Error('Schedule API is not available yet (404).');
+    throw new Error(axiosMessage(err, 'Could not save the schedule.'));
+  }
+};
+
+export const postSessionScheduleStart = async (force = false): Promise<void> => {
+  if (!SESSION_MODE || BASE === '') throw new Error('HACLS session mode is not available in this build.');
+  try {
+    await api.post('/hacls/schedule/start', force ? { force: true } : {});
+  } catch (err: unknown) {
+    if (isSessionNotFound(err)) throw new Error('Schedule start API is not available yet (404).');
+    throw new Error(axiosMessage(err, 'Could not start the schedule.'));
+  }
+};
+
+export const postSessionScheduleStop = async (): Promise<void> => {
+  if (!SESSION_MODE || BASE === '') throw new Error('HACLS session mode is not available in this build.');
+  try {
+    await api.post('/hacls/schedule/stop');
+  } catch (err: unknown) {
+    if (isSessionNotFound(err)) throw new Error('Schedule stop API is not available yet (404).');
+    throw new Error(axiosMessage(err, 'Could not stop the schedule.'));
+  }
+};
+
+// ---------------------------------------------------------------------------
+// House packs (GET /api/hacls/packs)
+// ---------------------------------------------------------------------------
+
+export interface SessionHousePack {
+  id: string;
+  name: string;
+  meshProfile?: string;
+  garageSideDefault?: string;
+  version?: number;
+}
+
+export const fetchSessionPacks = async (): Promise<SessionHousePack[]> => {
+  if (!SESSION_MODE || BASE === '') throw new Error('HACLS session mode is not available in this build.');
+  try {
+    const { data } = await api.get('/hacls/packs');
+    if (!Array.isArray(data)) return [];
+    const out: SessionHousePack[] = [];
+    for (const item of data) {
+      if (!item || typeof item !== 'object') continue;
+      const row = item as Record<string, unknown>;
+      if (typeof row.id !== 'string') continue;
+      out.push({
+        id: row.id,
+        name: typeof row.name === 'string' && row.name ? row.name : row.id,
+        meshProfile: toOptionalString(row.meshProfile),
+        garageSideDefault: toOptionalString(row.garageSideDefault),
+        version: typeof row.version === 'number' ? row.version : undefined,
+      });
+    }
+    return out;
+  } catch (err: unknown) {
+    if (isSessionNotFound(err)) return [];
+    throw new Error(axiosMessage(err, 'Could not load house packs.'));
+  }
+};

@@ -51,8 +51,10 @@ docker-compose.override.yml
 reference/
 tools/bin/
 
-# HACLS integration build output (built by scripts/build-designer, shipped in the release zip)
-custom_components/hacls/www/
+# HACLS integration build output (built by scripts/build-designer, shipped in the release zip).
+# Bundled house packs under www/packs/ are source and stay tracked.
+custom_components/hacls/www/designer/
+custom_components/hacls/www/public/
 dist/
 
 # Secrets and local config

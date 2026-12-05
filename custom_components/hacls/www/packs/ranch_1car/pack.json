@@ -1,0 +1,10 @@
+{
+  "id": "ranch_1car",
+  "name": "Ranch, 1-car garage",
+  "version": 1,
+  "meshProfile": "ranch",
+  "garageSideDefault": "right",
+  "dimensions": {},
+  "anchors": [],
+  "cameraPresets": []
+}

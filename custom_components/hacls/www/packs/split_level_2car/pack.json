@@ -1,0 +1,10 @@
+{
+  "id": "split_level_2car",
+  "name": "Split-level, 2-car garage",
+  "version": 1,
+  "meshProfile": "split_level",
+  "garageSideDefault": "right",
+  "dimensions": {},
+  "anchors": [],
+  "cameraPresets": []
+}

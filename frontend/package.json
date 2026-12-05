@@ -5,6 +5,7 @@
   "scripts": {
     "dev": "vite",
     "build": "vue-tsc && vite build",
+    "build:public": "vite build --config public-app/vite.config.ts",
     "build:pages": "node ../scripts/build-pages.mjs",
     "preview": "vite preview",
     "check:installation": "node scripts/check-installation.mjs",

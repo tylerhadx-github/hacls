@@ -4,29 +4,26 @@
   <!-- Chromeless kiosk for a LAN-only Lovelace iframe (?view=preview3d). Prefer the Live House tab in HACLS. -->
   <House3dKiosk v-else-if="isPreview3dKiosk" />
   <div v-else class="hacls-shell">
+    <SetupChecklist @goto-tab="setPanelTab" />
     <nav class="panel-tabs" role="tablist" aria-label="HACLS">
       <button
+        v-for="tab in panelTabs"
+        :key="tab.id"
         type="button"
         role="tab"
-        :aria-selected="panelTab === 'designer'"
-        :class="{ active: panelTab === 'designer' }"
-        @click="setPanelTab('designer')"
+        :aria-selected="panelTab === tab.id"
+        :class="{ active: panelTab === tab.id }"
+        @click="setPanelTab(tab.id)"
       >
-        Designer
-      </button>
-      <button
-        type="button"
-        role="tab"
-        :aria-selected="panelTab === 'live'"
-        :class="{ active: panelTab === 'live' }"
-        @click="setPanelTab('live')"
-      >
-        Live House
+        {{ tab.label }}
       </button>
     </nav>
 
     <div class="panel-body">
       <House3dKiosk v-if="panelTab === 'live'" embedded />
+      <LibraryPanel v-else-if="panelTab === 'library'" @opened="setPanelTab('designer')" />
+      <SchedulePanel v-else-if="panelTab === 'schedule'" />
+      <SettingsPanel v-else-if="panelTab === 'settings'" />
       <div v-else class="app-container">
         <header class="app-header">
           <h1>🎄 Christmas Light Show Generator</h1>
@@ -35,7 +32,7 @@
             <button
               class="secondary"
               :disabled="!audioStore.hasAnalysis || saving"
-              :title="audioStore.hasAnalysis ? 'Save lights, timeline and analysis to this browser' : 'Analyze or load a song first'"
+              :title="audioStore.hasAnalysis ? (SESSION_MODE ? 'Save to the HA library (IndexedDB as cache)' : 'Save lights, timeline and analysis to this browser') : 'Analyze or load a song first'"
               @click="saveShow"
             >
               {{ saving ? 'Saving…' : '💾 Save Show' }}
@@ -123,47 +120,76 @@ import TimelineEditor from './components/TimelineEditor.vue';
 import EffectMapper from './components/EffectMapper.vue';
 // import ScriptManager from './components/ScriptManager.vue';
 import YamlExporter from './components/YamlExporter.vue';
+import LibraryPanel from './components/LibraryPanel.vue';
+import SchedulePanel from './components/SchedulePanel.vue';
+import SettingsPanel from './components/SettingsPanel.vue';
+import SetupChecklist from './components/SetupChecklist.vue';
 import { useAudioStore } from './stores/audioStore';
 import { useLightsStore } from './stores/lightsStore';
 import { useTimelineStore } from './stores/timelineStore';
 import { showLibraryService, showLibraryState } from './services/showLibraryService';
 import { cancelAllReadJobs, cancelReadJobsOutsideStep } from './services/scriptReadPolicy';
-import { SESSION_MODE } from './services/haSessionApi';
+import {
+  SESSION_MODE,
+  putSessionLibraryAudio,
+  putSessionLibraryShow,
+} from './services/haSessionApi';
 import { homeAssistantService } from './services/homeAssistantService';
+import { refreshHousePacks } from './services/housePackService';
 
 // GitHub Pages demo build: song-synced kiosk only (see DEMO_PAGES=1 in vite.config.ts).
 const isDemoPages = typeof __DEMO_PAGES__ === 'boolean' && __DEMO_PAGES__;
 // ?view=preview3d renders a chromeless 3D house for a Home Assistant Lovelace iframe card.
 const isPreview3dKiosk = !isDemoPages && new URLSearchParams(window.location.search).get('view') === 'preview3d';
 
-type PanelTab = 'designer' | 'live';
+type PanelTab = 'designer' | 'live' | 'library' | 'schedule' | 'settings';
+const PANEL_TABS: ReadonlyArray<{ id: PanelTab; label: string }> = [
+  { id: 'designer', label: 'Designer' },
+  { id: 'live', label: 'Live House' },
+  { id: 'library', label: 'Library' },
+  { id: 'schedule', label: 'Schedule' },
+  { id: 'settings', label: 'Settings' },
+];
+const PANEL_TAB_IDS = new Set<string>(PANEL_TABS.map((t) => t.id));
 const PANEL_TAB_KEY = 'hacls_panel_tab';
+
+const isPanelTab = (value: string | null): value is PanelTab => !!value && PANEL_TAB_IDS.has(value);
 
 const readPanelTab = (): PanelTab => {
   const fromUrl = new URLSearchParams(window.location.search).get('tab');
-  if (fromUrl === 'live' || fromUrl === 'designer') return fromUrl;
+  if (isPanelTab(fromUrl)) return fromUrl;
   try {
     const stored = localStorage.getItem(PANEL_TAB_KEY);
-    if (stored === 'live' || stored === 'designer') return stored;
+    if (isPanelTab(stored)) return stored;
   } catch {
     // preference simply is not remembered
   }
   return 'designer';
 };
 
+const panelTabs = PANEL_TABS;
 const panelTab = ref<PanelTab>(readPanelTab());
 
-const setPanelTab = (tab: PanelTab) => {
+const setPanelTab = (tab: string) => {
+  if (!isPanelTab(tab)) return;
   panelTab.value = tab;
   try {
     localStorage.setItem(PANEL_TAB_KEY, tab);
   } catch {
     // preference simply is not remembered
   }
+  try {
+    const url = new URL(window.location.href);
+    url.searchParams.set('tab', tab);
+    window.history.replaceState({}, '', url.toString());
+  } catch {
+    // URL sync is best-effort
+  }
 };
 
 onMounted(() => {
   if (SESSION_MODE) homeAssistantService.initializeSession();
+  void refreshHousePacks();
 });
 
 const steps = [
@@ -239,8 +265,39 @@ const showSaveStatus = (kind: 'success' | 'error', message: string) => {
 const saveShow = async () => {
   saving.value = true;
   try {
-    const saved = await showLibraryService.saveCurrentShow();
-    showSaveStatus('success', `Saved “${saved.name}” (${saved.effects.length} effects, ${saved.lights.length} lights) to this browser.`);
+    const show = showLibraryService.buildCurrentShow();
+    if (SESSION_MODE) {
+      try {
+        await putSessionLibraryShow(show.id, show as unknown as Record<string, unknown>);
+        const file = audioStore.audioFile;
+        if (file && show.audioFileName) {
+          await putSessionLibraryAudio(show.audioFileName, file).catch(() => undefined);
+        }
+        await showLibraryService.saveShow(show).catch(() => undefined);
+        showLibraryState.currentShowId = show.id;
+        showSaveStatus(
+          'success',
+          `Saved “${show.name}” (${show.effects.length} effects, ${show.lights.length} lights) to the HA library.`
+        );
+        return;
+      } catch (haError) {
+        // Fall back to IndexedDB when the library API is not merged yet.
+        const saved = await showLibraryService.saveShow(show);
+        showLibraryState.currentShowId = saved.id;
+        const detail = haError instanceof Error ? haError.message : 'HA library unavailable';
+        showSaveStatus(
+          'success',
+          `Saved “${saved.name}” to this browser (${detail}). Use Library → Upload when the API is ready.`
+        );
+        return;
+      }
+    }
+    const saved = await showLibraryService.saveShow(show);
+    showLibraryState.currentShowId = saved.id;
+    showSaveStatus(
+      'success',
+      `Saved “${saved.name}” (${saved.effects.length} effects, ${saved.lights.length} lights) to this browser.`
+    );
   } catch (error) {
     showSaveStatus('error', error instanceof Error ? error.message : 'Could not save the show.');
   } finally {

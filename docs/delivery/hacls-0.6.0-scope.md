@@ -1,10 +1,10 @@
 # Work record
 
 Identifier: hacls-0.6.0-scope  
-Status: CODE REVIEW  
+Status: READY FOR APPROVAL  
 Verdict: **APPROVE** (single 0.6.0 release; thin v1 of all six)  
 Apps: `custom_components/hacls`, `frontend/` (designer + public SPA)  
-Branch: `feat/0.6.0` (backend + frontend streams merged; includes 0.5.1 session Bearer fix)  
+Branch: merged to `main` (includes 0.5.1 session Bearer fix + security/review fixes)  
 Not in scope for deploy: cougar, live HA edits, Docker playlist-player removal
 
 ## Problem

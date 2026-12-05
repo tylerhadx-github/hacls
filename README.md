@@ -23,7 +23,7 @@
 
 HACLS turns a song and a few lights into a timed, music-synced light show. Place your lights on a 3D model of your house, let the Director pick colors and effects for the music, preview it, and export it to Home Assistant. It prefers your local network over any vendor cloud, so a show keeps running when the internet does not.
 
-> **Status: 0.6.0, early.** Sidebar tabs cover Designer, Live House, Library, Schedule, and Settings. Song analysis, now-playing, HA library storage, in-package public page, house packs, and the MQTT playlist loop live in the integration. Read [Current limitations](#current-limitations) before you install.
+> **Status: 0.6.1, early.** Sidebar tabs cover Designer, Live House, Library, Schedule, and Settings. Song analysis, now-playing, HA library storage, in-package public page, house packs, and the MQTT playlist loop live in the integration. Read [Current limitations](#current-limitations) before you install.
 
 <p align="center">
   <img src="https://raw.githubusercontent.com/tylerhadx-github/hacls/main/docs/assets/designer-3d-house.png" alt="The HACLS Designer showing the 3D house at night" width="360">

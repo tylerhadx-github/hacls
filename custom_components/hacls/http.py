@@ -208,7 +208,7 @@ class HaclsHealthView(HomeAssistantView):
             {
                 "ok": True,
                 "integration": DOMAIN,
-                "entities": len(hass.states.all()),
+                "entities": len(hass.states.async_all()),
             }
         )
 
@@ -223,7 +223,7 @@ class HaclsEntitiesView(HomeAssistantView):
         """Return a JSON list of light and switch entities."""
         hass: HomeAssistant = request.app["hass"]
         result: list[dict[str, Any]] = []
-        for state in hass.states.all():
+        for state in hass.states.async_all():
             payload = _light_payload(state)
             if payload is not None:
                 result.append(payload)
@@ -243,7 +243,7 @@ class HaclsScriptsView(HomeAssistantView):
         hass: HomeAssistant = request.app["hass"]
         result = [
             _script_payload(state)
-            for state in hass.states.all()
+            for state in hass.states.async_all()
             if state.entity_id.startswith("script.")
         ]
         return self.json(result)

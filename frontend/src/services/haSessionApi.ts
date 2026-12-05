@@ -327,6 +327,8 @@ export interface SessionLibraryShowSummary {
   audioFileName?: string;
   duration?: number;
   payload?: string;
+  /** Present when index/API exposes stub kind (e.g. `legacy_stub`). */
+  kind?: string;
 }
 
 export interface SessionLibraryIndex {
@@ -353,6 +355,7 @@ export const fetchSessionLibrary = async (): Promise<SessionLibraryIndex> => {
         audioFileName: toOptionalString(s.audioFileName),
         duration: typeof s.duration === 'number' ? s.duration : undefined,
         payload: toOptionalString(s.payload),
+        kind: toOptionalString(s.kind),
       });
     }
     return { version: typeof row.version === 'number' ? row.version : 1, shows };
@@ -567,6 +570,327 @@ export const postSessionScheduleStop = async (): Promise<void> => {
   } catch (err: unknown) {
     if (isSessionNotFound(err)) throw new Error('Schedule stop API is not available yet (404).');
     throw new Error(axiosMessage(err, 'Could not stop the schedule.'));
+  }
+};
+
+// ---------------------------------------------------------------------------
+// Legacy setup detect / import (GET/POST /api/hacls/legacy/*)
+// ---------------------------------------------------------------------------
+
+export type LegacyDetectConfidence = 'none' | 'low' | 'medium' | 'high';
+
+export interface LegacyDetectPlaylistLoop {
+  found: boolean;
+  entityId?: string;
+  alias?: string;
+  enabled?: boolean;
+}
+
+export interface LegacyDetectPlaylistIndex {
+  found: boolean;
+  entityId?: string;
+  friendlyName?: string;
+  value?: number;
+  min?: number;
+  max?: number;
+  step?: number;
+}
+
+export interface LegacyDetectShowWindowSide {
+  found: boolean;
+  entityId?: string;
+  alias?: string;
+  inferred?: { mode?: string; offsetMinutes?: number; end?: string };
+}
+
+export interface LegacyDetectProposedShowWindow {
+  start?: { mode?: string; offsetMinutes?: number; time?: string };
+  end?: string;
+  guardLeadMinutes?: number;
+}
+
+export interface LegacyDetectShowWindow {
+  startAutomation?: LegacyDetectShowWindowSide;
+  endAutomation?: LegacyDetectShowWindowSide;
+  proposedShowWindow?: LegacyDetectProposedShowWindow | null;
+  parseNotes?: string[];
+}
+
+export interface LegacyDetectSong {
+  proposedShowId: string;
+  name: string;
+  payload?: string;
+  durationSeconds?: number;
+  automationEntityId?: string | null;
+  scriptEntityId?: string | null;
+  alreadyInLibrary?: boolean;
+  notes?: string[];
+}
+
+export interface LegacyDetectHaclsState {
+  libraryShowCount: number;
+  schedulePlaylistCount: number;
+  scheduleEnabled?: boolean;
+  playlistLoopAlias?: string;
+  scriptPrefix?: string;
+}
+
+/** Response from `GET /api/hacls/legacy/detect` (frozen contract §1). */
+export interface LegacyDetectResponse {
+  version: number;
+  detected: boolean;
+  confidence: LegacyDetectConfidence;
+  playlistLoop?: LegacyDetectPlaylistLoop;
+  playlistIndex?: LegacyDetectPlaylistIndex;
+  showWindow?: LegacyDetectShowWindow;
+  songs: LegacyDetectSong[];
+  proposedPlaylist: string[];
+  dualFireRisk: boolean;
+  warnings: string[];
+  hacls: LegacyDetectHaclsState;
+}
+
+export interface LegacyImportRequest {
+  version?: number;
+  syncShowWindow?: boolean;
+  songIds?: string[] | null;
+  replacePlaylist?: boolean;
+}
+
+/** Response from `POST /api/hacls/legacy/import` (frozen contract §1). */
+export interface LegacyImportResponse {
+  version: number;
+  ok: boolean;
+  importedShowIds: string[];
+  updatedMappings: number;
+  schedule: {
+    enabled: boolean;
+    playlist: string[];
+    forceOutsideWindow: boolean;
+  };
+  settingsSynced?: {
+    showWindow?: boolean;
+    playlistIndexEntity?: boolean;
+  };
+  dualFireRisk: boolean;
+  warnings: string[];
+  skipped: unknown[];
+}
+
+const emptyLegacyDetect = (): LegacyDetectResponse => ({
+  version: 1,
+  detected: false,
+  confidence: 'none',
+  songs: [],
+  proposedPlaylist: [],
+  dualFireRisk: false,
+  warnings: [],
+  hacls: { libraryShowCount: 0, schedulePlaylistCount: 0 },
+});
+
+const parseLegacyDetectSong = (item: unknown): LegacyDetectSong | null => {
+  if (!item || typeof item !== 'object') return null;
+  const row = item as Record<string, unknown>;
+  if (typeof row.proposedShowId !== 'string' || !row.proposedShowId) return null;
+  return {
+    proposedShowId: row.proposedShowId,
+    name: typeof row.name === 'string' && row.name ? row.name : row.proposedShowId,
+    payload: toOptionalString(row.payload),
+    durationSeconds: typeof row.durationSeconds === 'number' ? row.durationSeconds : undefined,
+    automationEntityId: typeof row.automationEntityId === 'string' ? row.automationEntityId : null,
+    scriptEntityId: typeof row.scriptEntityId === 'string' ? row.scriptEntityId : null,
+    alreadyInLibrary: row.alreadyInLibrary === true,
+    notes: toStringArray(row.notes),
+  };
+};
+
+const parseLegacyDetect = (data: unknown): LegacyDetectResponse => {
+  const empty = emptyLegacyDetect();
+  if (!isUsableBody(data)) return empty;
+  const row = data as Record<string, unknown>;
+  const songsRaw = Array.isArray(row.songs) ? row.songs : [];
+  const songs: LegacyDetectSong[] = [];
+  for (const item of songsRaw) {
+    const song = parseLegacyDetectSong(item);
+    if (song) songs.push(song);
+  }
+  const loop =
+    row.playlistLoop && typeof row.playlistLoop === 'object' && !Array.isArray(row.playlistLoop)
+      ? (row.playlistLoop as Record<string, unknown>)
+      : null;
+  const index =
+    row.playlistIndex && typeof row.playlistIndex === 'object' && !Array.isArray(row.playlistIndex)
+      ? (row.playlistIndex as Record<string, unknown>)
+      : null;
+  const window =
+    row.showWindow && typeof row.showWindow === 'object' && !Array.isArray(row.showWindow)
+      ? (row.showWindow as Record<string, unknown>)
+      : null;
+  const proposed =
+    window?.proposedShowWindow &&
+    typeof window.proposedShowWindow === 'object' &&
+    !Array.isArray(window.proposedShowWindow)
+      ? (window.proposedShowWindow as Record<string, unknown>)
+      : null;
+  const startSide =
+    window?.startAutomation && typeof window.startAutomation === 'object'
+      ? (window.startAutomation as Record<string, unknown>)
+      : null;
+  const endSide =
+    window?.endAutomation && typeof window.endAutomation === 'object'
+      ? (window.endAutomation as Record<string, unknown>)
+      : null;
+  const haclsRow =
+    row.hacls && typeof row.hacls === 'object' && !Array.isArray(row.hacls)
+      ? (row.hacls as Record<string, unknown>)
+      : null;
+  const confidenceRaw = typeof row.confidence === 'string' ? row.confidence : 'none';
+  const confidence: LegacyDetectConfidence =
+    confidenceRaw === 'high' || confidenceRaw === 'medium' || confidenceRaw === 'low' || confidenceRaw === 'none'
+      ? confidenceRaw
+      : 'none';
+
+  return {
+    version: typeof row.version === 'number' ? row.version : 1,
+    detected: row.detected === true,
+    confidence,
+    playlistLoop: loop
+      ? {
+          found: loop.found === true,
+          entityId: toOptionalString(loop.entityId),
+          alias: toOptionalString(loop.alias),
+          enabled: typeof loop.enabled === 'boolean' ? loop.enabled : undefined,
+        }
+      : undefined,
+    playlistIndex: index
+      ? {
+          found: index.found === true,
+          entityId: toOptionalString(index.entityId),
+          friendlyName: toOptionalString(index.friendlyName),
+          value: typeof index.value === 'number' ? index.value : undefined,
+          min: typeof index.min === 'number' ? index.min : undefined,
+          max: typeof index.max === 'number' ? index.max : undefined,
+          step: typeof index.step === 'number' ? index.step : undefined,
+        }
+      : undefined,
+    showWindow: window
+      ? {
+          startAutomation: startSide
+            ? {
+                found: startSide.found === true,
+                entityId: toOptionalString(startSide.entityId),
+                alias: toOptionalString(startSide.alias),
+                inferred:
+                  startSide.inferred && typeof startSide.inferred === 'object'
+                    ? (startSide.inferred as LegacyDetectShowWindowSide['inferred'])
+                    : undefined,
+              }
+            : undefined,
+          endAutomation: endSide
+            ? {
+                found: endSide.found === true,
+                entityId: toOptionalString(endSide.entityId),
+                alias: toOptionalString(endSide.alias),
+                inferred:
+                  endSide.inferred && typeof endSide.inferred === 'object'
+                    ? (endSide.inferred as LegacyDetectShowWindowSide['inferred'])
+                    : undefined,
+              }
+            : undefined,
+          proposedShowWindow: proposed
+            ? {
+                start:
+                  proposed.start && typeof proposed.start === 'object'
+                    ? (proposed.start as LegacyDetectProposedShowWindow['start'])
+                    : undefined,
+                end: toOptionalString(proposed.end),
+                guardLeadMinutes:
+                  typeof proposed.guardLeadMinutes === 'number' ? proposed.guardLeadMinutes : undefined,
+              }
+            : null,
+          parseNotes: toStringArray(window.parseNotes),
+        }
+      : undefined,
+    songs,
+    proposedPlaylist: Array.isArray(row.proposedPlaylist)
+      ? row.proposedPlaylist.filter((id): id is string => typeof id === 'string')
+      : [],
+    dualFireRisk: row.dualFireRisk === true,
+    warnings: toStringArray(row.warnings),
+    hacls: {
+      libraryShowCount:
+        typeof haclsRow?.libraryShowCount === 'number' ? haclsRow.libraryShowCount : 0,
+      schedulePlaylistCount:
+        typeof haclsRow?.schedulePlaylistCount === 'number' ? haclsRow.schedulePlaylistCount : 0,
+      scheduleEnabled:
+        typeof haclsRow?.scheduleEnabled === 'boolean' ? haclsRow.scheduleEnabled : undefined,
+      playlistLoopAlias: toOptionalString(haclsRow?.playlistLoopAlias),
+      scriptPrefix: toOptionalString(haclsRow?.scriptPrefix),
+    },
+  };
+};
+
+export const fetchSessionLegacyDetect = async (): Promise<LegacyDetectResponse> => {
+  if (!SESSION_MODE || BASE === '') throw new Error('HACLS session mode is not available in this build.');
+  try {
+    const { data } = await api.get('/hacls/legacy/detect');
+    return parseLegacyDetect(data);
+  } catch (err: unknown) {
+    if (isSessionNotFound(err)) return emptyLegacyDetect();
+    throw new Error(axiosMessage(err, 'Could not detect a legacy Home Assistant setup.'));
+  }
+};
+
+export const postSessionLegacyImport = async (
+  body?: LegacyImportRequest
+): Promise<LegacyImportResponse> => {
+  if (!SESSION_MODE || BASE === '') throw new Error('HACLS session mode is not available in this build.');
+  const payload: LegacyImportRequest = {
+    version: 1,
+    syncShowWindow: true,
+    songIds: null,
+    replacePlaylist: true,
+    ...body,
+  };
+  try {
+    const { data } = await api.post('/hacls/legacy/import', payload);
+    if (!isUsableBody(data)) throw new Error('HACLS returned an unexpected import response.');
+    const row = data as Record<string, unknown>;
+    const scheduleRow =
+      row.schedule && typeof row.schedule === 'object' && !Array.isArray(row.schedule)
+        ? (row.schedule as Record<string, unknown>)
+        : null;
+    const synced =
+      row.settingsSynced && typeof row.settingsSynced === 'object' && !Array.isArray(row.settingsSynced)
+        ? (row.settingsSynced as Record<string, unknown>)
+        : null;
+    return {
+      version: typeof row.version === 'number' ? row.version : 1,
+      ok: row.ok === true,
+      importedShowIds: Array.isArray(row.importedShowIds)
+        ? row.importedShowIds.filter((id): id is string => typeof id === 'string')
+        : [],
+      updatedMappings: typeof row.updatedMappings === 'number' ? row.updatedMappings : 0,
+      schedule: {
+        enabled: scheduleRow?.enabled === true,
+        playlist: Array.isArray(scheduleRow?.playlist)
+          ? scheduleRow.playlist.filter((id): id is string => typeof id === 'string')
+          : [],
+        forceOutsideWindow: scheduleRow?.forceOutsideWindow === true,
+      },
+      settingsSynced: synced
+        ? {
+            showWindow: synced.showWindow === true,
+            playlistIndexEntity: synced.playlistIndexEntity === true,
+          }
+        : undefined,
+      dualFireRisk: row.dualFireRisk === true,
+      warnings: toStringArray(row.warnings),
+      skipped: Array.isArray(row.skipped) ? row.skipped : [],
+    };
+  } catch (err: unknown) {
+    if (isSessionNotFound(err)) throw new Error('Legacy import API is not available yet (404).');
+    throw new Error(axiosMessage(err, 'Could not import the legacy setup.'));
   }
 };
 

@@ -1,6 +1,6 @@
 # HACLS architecture map
 
-Last updated: 2026-12-04 (0.6.0 contract freeze)
+Last updated: 2026-12-05 (0.6.3 legacy import freeze)
 
 ## Applications
 
@@ -44,3 +44,4 @@ Full freeze (APIs, `config/hacls/` layout, MQTT, tabs, entities, audio policy, s
 | House packs | Bundled `www/packs/<id>/pack.json` + `meshProfile` (≥3 packs) |
 | Wizard | Extended config flow + in-panel checklist; Lovelace iframe/`preview3d` non-blocking |
 | Schedule | `schedule.json` + `switch.hacls_schedule` / `sensor.hacls_schedule`; MQTT publish only |
+| Legacy import (0.6.3) | Admin `GET/POST /api/hacls/legacy/{detect,import}` → library stubs + mappings + schedule playlist; never rewrites HA YAML; see [`docs/delivery/hacls-legacy-setup-import.md`](delivery/hacls-legacy-setup-import.md) |

@@ -26,6 +26,7 @@
       <li v-for="show in shows" :key="show.id" class="show-row">
         <div class="row-main">
           <strong>{{ show.name }}</strong>
+          <span v-if="show.kind === 'legacy_stub'" class="stub-label">Imported from HA — no light timeline yet</span>
           <span class="meta">
             {{ show.id }}
             <template v-if="show.duration"> · {{ formatDuration(show.duration) }}</template>
@@ -272,6 +273,12 @@ onMounted(() => {
   flex-direction: column;
   gap: 4px;
   min-width: 0;
+}
+.stub-label {
+  align-self: flex-start;
+  font-size: 11px;
+  color: #8a9bb0;
+  letter-spacing: 0.02em;
 }
 .meta {
   color: #8a8a8a;

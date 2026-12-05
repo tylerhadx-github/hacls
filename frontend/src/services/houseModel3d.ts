@@ -112,7 +112,13 @@ export interface HouseAdjustment {
 }
 
 /** Procedural house mesh style selected by a bundled house pack. */
-export type MeshProfileId = 'split_level' | 'ranch' | 'two_story_box';
+export type MeshProfileId =
+  | 'split_level'
+  | 'ranch'
+  | 'ranch_2car'
+  | 'two_story_box'
+  | 'cape_cod'
+  | 'craftsman';
 
 export interface HouseScene3DOptions {
   garageSide: GarageSide;
@@ -1814,6 +1820,89 @@ const buildSplitLevelHouse = (glow: THREE.Texture): THREE.Group => {
   return house;
 };
 
+/**
+ * Midwestern single-story ranch: long facade, attached 2-car garage, low roof —
+ * the common Christmas-lights suburban silhouette.
+ */
+const buildMidwestRanchHouse = (glow: THREE.Texture): THREE.Group => {
+  const house = new THREE.Group();
+  const brick = new THREE.MeshStandardMaterial({ color: 0xb0a090, roughness: 0.93 });
+  const siding = new THREE.MeshStandardMaterial({ color: 0xe4e0d6, roughness: 0.88 });
+  const roofMat = new THREE.MeshStandardMaterial({ color: 0x3a4048, roughness: 0.92 });
+  const trim = new THREE.MeshStandardMaterial({ color: 0x2a2d32, roughness: 0.7 });
+  const concrete = new THREE.MeshStandardMaterial({ color: 0x9c998f, roughness: 0.95 });
+  const garageDoorMat = new THREE.MeshStandardMaterial({
+    color: 0x2a2d33,
+    roughness: 0.6,
+    metalness: 0.15,
+  });
+  const dimGlass = new THREE.MeshStandardMaterial({
+    color: 0x0f1626,
+    emissive: 0x16233f,
+    emissiveIntensity: 0.55,
+    roughness: 0.2,
+  });
+
+  const box = (
+    w: number,
+    h: number,
+    d: number,
+    x: number,
+    y: number,
+    z: number,
+    material: THREE.Material,
+    cast = true,
+    receive = true
+  ): THREE.Mesh => {
+    const mesh = shadow(new THREE.Mesh(worldUvBox(w, h, d), material), cast, receive);
+    mesh.position.set(x, y, z);
+    house.add(mesh);
+    return mesh;
+  };
+
+  // Long living wing (left/center) + 2-car garage (right), one story
+  box(14, 2.75, 9, -2.5, 1.375, -2.8, siding);
+  box(8, 2.75, 8, 8.5, 1.375, -2.4, brick);
+  // Continuous low gable roofs
+  box(15.4, 0.2, 10.2, -2.5, 2.9, -2.8, roofMat);
+  box(9, 0.2, 9.2, 8.5, 2.9, -2.4, roofMat);
+  // Front porch / entry
+  box(3.2, 0.12, 1.6, -1.5, 0.06, 2.2, concrete, false, true);
+  box(1.05, 2.15, 0.08, -1.5, 1.15, 1.75, trim);
+  box(0.18, 2.2, 0.18, -2.9, 1.1, 2.0, trim);
+  box(0.18, 2.2, 0.18, -0.1, 1.1, 2.0, trim);
+  box(3.4, 0.14, 0.2, -1.5, 2.25, 2.0, trim);
+  // Picture + bedroom windows across the long face
+  for (const x of [-8.2, -5.6, -3.0, 0.2, 2.4]) {
+    box(1.15, 1.05, 0.05, x, 1.55, 1.72, dimGlass, false, false);
+  }
+  // Twin garage doors
+  box(3.1, 2.15, 0.06, 6.6, 1.1, 1.65, garageDoorMat);
+  box(3.1, 2.15, 0.06, 10.2, 1.1, 1.65, garageDoorMat);
+  box(7.2, 0.12, 0.08, 8.4, 2.25, 1.68, trim);
+  // Wide driveway
+  box(8.5, 0.06, 13, 8.5, 0.03, 7.5, concrete, false, true);
+  box(44, 0.05, 1.0, 0, 0.025, 13, concrete, false, true);
+  box(44, 0.04, 10, 0, 0.02, 19, new THREE.MeshStandardMaterial({ color: 0x1c1f24, roughness: 0.95 }), false, true);
+
+  const lampGlow = new THREE.Sprite(
+    new THREE.SpriteMaterial({
+      map: glow,
+      color: 0xffc47a,
+      transparent: true,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      fog: false,
+      opacity: 0.75,
+    })
+  );
+  lampGlow.scale.setScalar(4.2);
+  lampGlow.position.set(-14, 5.2, 11);
+  house.add(lampGlow);
+
+  return house;
+};
+
 /** Simplified single-story ranch with an attached 1-car garage (thin v1 pack profile). */
 const buildRanchHouse = (glow: THREE.Texture): THREE.Group => {
   const house = new THREE.Group();
@@ -1964,9 +2053,180 @@ const buildTwoStoryBoxHouse = (glow: THREE.Texture): THREE.Group => {
   return house;
 };
 
+/** Cape Cod: steep 1.5-story gable, dormers, attached 1-car garage (thin v1 pack profile). */
+const buildCapeCodHouse = (glow: THREE.Texture): THREE.Group => {
+  const house = new THREE.Group();
+  const clapboard = new THREE.MeshStandardMaterial({ color: 0xd8d2c6, roughness: 0.88 });
+  const brick = new THREE.MeshStandardMaterial({ color: 0xb0a090, roughness: 0.94 });
+  const roofMat = new THREE.MeshStandardMaterial({ color: 0x343940, roughness: 0.92 });
+  const trim = new THREE.MeshStandardMaterial({ color: 0x24272c, roughness: 0.7 });
+  const concrete = new THREE.MeshStandardMaterial({ color: 0x9c998f, roughness: 0.95 });
+  const garageDoorMat = new THREE.MeshStandardMaterial({ color: 0x2a2d33, roughness: 0.6, metalness: 0.15 });
+  const dimGlass = new THREE.MeshStandardMaterial({
+    color: 0x0f1626,
+    emissive: 0x16233f,
+    emissiveIntensity: 0.55,
+    roughness: 0.2,
+  });
+  const asphalt = new THREE.MeshStandardMaterial({ color: 0x1c1f24, roughness: 0.95 });
+
+  const box = (
+    w: number,
+    h: number,
+    d: number,
+    x: number,
+    y: number,
+    z: number,
+    material: THREE.Material,
+    cast = true,
+    receive = true
+  ): THREE.Mesh => {
+    const mesh = shadow(new THREE.Mesh(worldUvBox(w, h, d), material), cast, receive);
+    mesh.position.set(x, y, z);
+    house.add(mesh);
+    return mesh;
+  };
+
+  // Main 1.5-story mass (steep gable silhouette via stacked peak boxes)
+  box(9.5, 2.6, 7.5, -2.5, 1.3, -2.2, clapboard);
+  box(9.5, 1.4, 7.5, -2.5, 3.3, -2.2, clapboard);
+  // Steep gable ridge + roof planes
+  box(10.4, 0.16, 8.4, -2.5, 4.15, -2.2, roofMat);
+  box(7.5, 0.14, 8.4, -2.5, 4.85, -2.2, roofMat);
+  box(4.2, 0.12, 8.4, -2.5, 5.45, -2.2, roofMat);
+  box(1.6, 0.1, 8.4, -2.5, 5.9, -2.2, roofMat);
+  // Front dormers
+  for (const x of [-5.2, -2.5, 0.2]) {
+    box(1.6, 1.1, 1.4, x, 4.35, 0.9, clapboard);
+    box(1.9, 0.1, 1.7, x, 4.95, 0.9, roofMat);
+    box(0.85, 0.7, 0.05, x, 4.35, 1.62, dimGlass, false, false);
+  }
+  // Chimney
+  box(0.7, 2.4, 0.7, 0.8, 5.2, -4.5, brick);
+  // Entry + windows
+  box(1.0, 2.1, 0.08, -3.2, 1.15, 1.6, trim);
+  box(1.5, 0.1, 1.3, -3.2, 0.05, 2.1, concrete, false, true);
+  for (const x of [-6.2, -0.5, 1.2]) {
+    box(1.05, 1.05, 0.05, x, 1.55, 1.58, dimGlass, false, false);
+  }
+  // Attached 1-car garage (lower wing)
+  box(5.2, 2.5, 6.5, 5.8, 1.25, -1.8, clapboard);
+  box(5.8, 0.14, 7.2, 5.8, 2.65, -1.8, roofMat);
+  box(3.1, 2.05, 0.06, 5.8, 1.05, 1.5, garageDoorMat);
+  box(3.4, 0.1, 0.08, 5.8, 2.15, 1.53, trim);
+  box(4.0, 0.06, 11, 5.8, 0.03, 6.5, concrete, false, true);
+  box(36, 0.05, 1.0, 0, 0.025, 12, concrete, false, true);
+  box(36, 0.04, 10, 0, 0.02, 18, asphalt, false, true);
+
+  const lampGlow = new THREE.Sprite(
+    new THREE.SpriteMaterial({
+      map: glow,
+      color: 0xffc47a,
+      transparent: true,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      fog: false,
+      opacity: 0.75,
+    })
+  );
+  lampGlow.scale.setScalar(4.2);
+  lampGlow.position.set(-12, 5.8, 10);
+  house.add(lampGlow);
+
+  return house;
+};
+
+/** Craftsman bungalow: low pitch, deep porch with columns, thick eaves (thin v1 pack profile). */
+const buildCraftsmanHouse = (glow: THREE.Texture): THREE.Group => {
+  const house = new THREE.Group();
+  const siding = new THREE.MeshStandardMaterial({ color: 0xc4b8a4, roughness: 0.88 });
+  const brick = new THREE.MeshStandardMaterial({ color: 0x8f7a68, roughness: 0.94 });
+  const roofMat = new THREE.MeshStandardMaterial({ color: 0x2e333a, roughness: 0.92 });
+  const trim = new THREE.MeshStandardMaterial({ color: 0x3a342c, roughness: 0.75 });
+  const wood = new THREE.MeshStandardMaterial({ color: 0x6a5644, roughness: 0.9 });
+  const concrete = new THREE.MeshStandardMaterial({ color: 0x9c998f, roughness: 0.95 });
+  const garageDoorMat = new THREE.MeshStandardMaterial({ color: 0x2a2d33, roughness: 0.6, metalness: 0.15 });
+  const dimGlass = new THREE.MeshStandardMaterial({
+    color: 0x0f1626,
+    emissive: 0x16233f,
+    emissiveIntensity: 0.5,
+    roughness: 0.2,
+  });
+  const asphalt = new THREE.MeshStandardMaterial({ color: 0x1c1f24, roughness: 0.95 });
+
+  const box = (
+    w: number,
+    h: number,
+    d: number,
+    x: number,
+    y: number,
+    z: number,
+    material: THREE.Material,
+    cast = true,
+    receive = true
+  ): THREE.Mesh => {
+    const mesh = shadow(new THREE.Mesh(worldUvBox(w, h, d), material), cast, receive);
+    mesh.position.set(x, y, z);
+    house.add(mesh);
+    return mesh;
+  };
+
+  // Low main bungalow mass
+  box(10, 2.7, 8, -2.2, 1.35, -2.5, siding);
+  // Thick eaves / low-pitch roof slabs (wide overhang)
+  box(12.2, 0.22, 10.4, -2.2, 2.95, -2.3, roofMat);
+  box(8.5, 0.16, 8.2, -2.2, 3.35, -2.5, roofMat);
+  // Deep front porch deck + roof
+  box(8.5, 0.18, 3.2, -2.5, 0.2, 2.4, wood);
+  box(9.2, 0.14, 3.6, -2.5, 2.85, 2.5, roofMat);
+  // Porch columns (tapered look: brick pier + wood post)
+  for (const x of [-6.0, -3.5, -1.0, 1.5]) {
+    box(0.55, 0.55, 0.55, x, 0.45, 3.5, brick);
+    box(0.28, 2.1, 0.28, x, 1.55, 3.5, wood);
+  }
+  // Porch beam / thick eave fascia
+  box(8.8, 0.28, 0.35, -2.5, 2.65, 3.7, trim);
+  // Entry + windows
+  box(1.05, 2.15, 0.08, -2.5, 1.25, 1.55, trim);
+  for (const x of [-5.8, -4.0, -0.5, 1.3]) {
+    box(1.15, 1.15, 0.05, x, 1.55, 1.52, dimGlass, false, false);
+  }
+  // Side bay hint
+  box(1.8, 2.2, 1.2, -7.0, 1.2, -1.5, siding);
+  box(2.2, 0.12, 1.6, -7.0, 2.4, -1.5, roofMat);
+  // Attached garage wing
+  box(5.5, 2.6, 7, 6.0, 1.3, -2.0, brick);
+  box(6.4, 0.16, 8.0, 6.0, 2.75, -2.0, roofMat);
+  box(3.2, 2.1, 0.06, 6.0, 1.1, 1.55, garageDoorMat);
+  box(3.5, 0.12, 0.08, 6.0, 2.2, 1.58, trim);
+  box(4.2, 0.06, 11.5, 6.0, 0.03, 7, concrete, false, true);
+  box(38, 0.05, 1.0, 0, 0.025, 12.2, concrete, false, true);
+  box(38, 0.04, 10, 0, 0.02, 18.2, asphalt, false, true);
+
+  const lampGlow = new THREE.Sprite(
+    new THREE.SpriteMaterial({
+      map: glow,
+      color: 0xffc47a,
+      transparent: true,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      fog: false,
+      opacity: 0.75,
+    })
+  );
+  lampGlow.scale.setScalar(4.0);
+  lampGlow.position.set(-13, 5.2, 10.5);
+  house.add(lampGlow);
+
+  return house;
+};
+
 const buildHouse = (glow: THREE.Texture, profile: MeshProfileId = 'split_level'): THREE.Group => {
+  if (profile === 'ranch_2car') return buildMidwestRanchHouse(glow);
   if (profile === 'ranch') return buildRanchHouse(glow);
   if (profile === 'two_story_box') return buildTwoStoryBoxHouse(glow);
+  if (profile === 'cape_cod') return buildCapeCodHouse(glow);
+  if (profile === 'craftsman') return buildCraftsmanHouse(glow);
   return buildSplitLevelHouse(glow);
 };
 

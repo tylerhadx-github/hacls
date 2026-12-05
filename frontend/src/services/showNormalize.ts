@@ -29,6 +29,10 @@ export interface SavedShow {
   effects: Effect[];
   globalEffects: GlobalEffect[];
   mqttTopic?: string;
+  /** Legacy HA import stub marker (`legacy_stub`); optional on Designer-authored shows. */
+  kind?: string;
+  /** Opaque legacy HA entity refs from import; preserved when present. */
+  legacy?: unknown;
   /** Props added with ➕ Add Asset in the 3D view, so lights placed on them load with the show. */
   userAssets?: House3dAnchor[];
   /** Note chase ranges (optional: shows saved before this field existed load without them). */
@@ -229,6 +233,8 @@ export const normalizeShow = (value: unknown): SavedShow => {
   const lastGenerated = raw.lastGenerated === undefined ? undefined : sanitizeGeneratedShowSnapshot(raw.lastGenerated);
   const visualConcept = sanitizeVisualConcept(raw.visualConcept);
   const directorChoice = sanitizeDirectorChoice(raw.directorChoice);
+  const kind = typeof raw.kind === 'string' && raw.kind.trim() ? raw.kind.trim().slice(0, 64) : undefined;
+  const legacy = raw.legacy !== undefined ? raw.legacy : undefined;
   return {
     id: typeof raw.id === 'string' && /^[a-z0-9_]+$/.test(raw.id) ? raw.id : showIdFor(raw.audioFileName || name),
     name,
@@ -241,6 +247,8 @@ export const normalizeShow = (value: unknown): SavedShow => {
     effects,
     globalEffects,
     mqttTopic: typeof raw.mqttTopic === 'string' ? raw.mqttTopic : undefined,
+    ...(kind ? { kind } : {}),
+    ...(legacy !== undefined ? { legacy } : {}),
     userAssets: userAssets.length > 0 ? userAssets : undefined,
     chaseMarkers: chaseMarkers.length > 0 ? chaseMarkers : undefined,
     timingMarks: timingMarks.length > 0 ? timingMarks : undefined,

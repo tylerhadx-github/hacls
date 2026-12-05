@@ -82,7 +82,7 @@ def _index_row_from_show(show_id: str, show: dict[str, Any]) -> dict[str, Any]:
     payload = show.get("mqttTopic") or show.get("mqtt_topic") or show.get("payload") or show_id
     if not isinstance(payload, str):
         payload = show_id
-    return {
+    row: dict[str, Any] = {
         "id": show_id,
         "name": name.strip(),
         "updatedAt": _iso_now(),
@@ -90,6 +90,10 @@ def _index_row_from_show(show_id: str, show: dict[str, Any]) -> dict[str, Any]:
         "duration": duration_f,
         "payload": payload.strip(),
     }
+    kind = show.get("kind")
+    if isinstance(kind, str) and kind.strip():
+        row["kind"] = kind.strip()
+    return row
 
 
 def _library_bytes(root: Path) -> int:

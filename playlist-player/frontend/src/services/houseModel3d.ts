@@ -1,5 +1,5 @@
 // SYNC RULE: copy of frontend/src/services/houseModel3d.ts (designer). Keep both in sync or record the divergence here.
-// Divergences: none in the file body. Public build uses only buildDemoLightStates and a view-only scene (no Home Assistant, no edit mode); TransformControls, GLTFLoader and asset-save code is bundled but unreachable.
+// Divergences: HACLS designer owns MeshProfileId + pack builders (ranch/two_story_box/cape_cod/craftsman); this legacy playlist-player copy stays split-level-only. Public build uses only buildDemoLightStates and a view-only scene (no Home Assistant, no edit mode); TransformControls, GLTFLoader and asset-save code is bundled but unreachable.
 /**
  * Three.js scene for the interactive house preview: a two-story split-level wing (brick lower
  * level, beige lap-siding upper story cantilevered over it, charcoal hip roof) on the left and a

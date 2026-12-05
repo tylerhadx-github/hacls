@@ -27,9 +27,9 @@ def scan_packs_sync(directory: Path | None = None) -> list[dict[str, Any]]:
         return [
             {
                 "id": DEFAULT_HOUSE_PACK_ID,
-                "name": "Split-level, 2-car garage",
+                "name": "Midwest ranch, 2-car garage",
                 "version": 1,
-                "meshProfile": "split_level",
+                "meshProfile": "ranch_2car",
                 "fallback": True,
             }
         ]
@@ -67,9 +67,9 @@ def scan_packs_sync(directory: Path | None = None) -> list[dict[str, Any]]:
         return [
             {
                 "id": DEFAULT_HOUSE_PACK_ID,
-                "name": "Split-level, 2-car garage",
+                "name": "Midwest ranch, 2-car garage",
                 "version": 1,
-                "meshProfile": "split_level",
+                "meshProfile": "ranch_2car",
                 "fallback": True,
             }
         ]

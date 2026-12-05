@@ -136,6 +136,9 @@ def normalize_settings(
         out["scriptPrefix"] = raw["scriptPrefix"]
     if isinstance(raw.get("playlistLoopAlias"), str):
         out["playlistLoopAlias"] = raw["playlistLoopAlias"]
+    # Optional: discovered input_number entity for the legacy playlist index.
+    if isinstance(raw.get("playlistIndexEntity"), str) and raw["playlistIndexEntity"].strip():
+        out["playlistIndexEntity"] = raw["playlistIndexEntity"].strip()
 
     show_window = raw.get("showWindow")
     if isinstance(show_window, dict):

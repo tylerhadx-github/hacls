@@ -1,0 +1,10 @@
+{
+  "id": "cape_cod_1car",
+  "name": "Cape Cod, 1-car garage",
+  "version": 1,
+  "meshProfile": "cape_cod",
+  "garageSideDefault": "right",
+  "dimensions": {},
+  "anchors": [],
+  "cameraPresets": []
+}

@@ -11,7 +11,13 @@ import {
   type SessionHousePack,
 } from './haSessionApi';
 
-export type MeshProfileId = 'split_level' | 'ranch' | 'two_story_box';
+export type MeshProfileId =
+  | 'split_level'
+  | 'ranch'
+  | 'ranch_2car'
+  | 'two_story_box'
+  | 'cape_cod'
+  | 'craftsman';
 
 export interface HousePackSummary {
   id: string;
@@ -20,16 +26,17 @@ export interface HousePackSummary {
   garageSideDefault: 'left' | 'right';
 }
 
-export const DEFAULT_HOUSE_PACK_ID = 'split_level_2car';
+/** Default favors the common Midwestern Christmas-lights silhouette. */
+export const DEFAULT_HOUSE_PACK_ID = 'ranch_2car';
 
 const PACK_STORAGE_KEY = 'hacls_house_pack_id';
 
 /** Bundled fallbacks when GET /api/hacls/packs is unavailable. */
 export const BUNDLED_HOUSE_PACKS: HousePackSummary[] = [
   {
-    id: 'split_level_2car',
-    name: 'Split-level, 2-car garage',
-    meshProfile: 'split_level',
+    id: 'ranch_2car',
+    name: 'Midwest ranch, 2-car garage',
+    meshProfile: 'ranch_2car',
     garageSideDefault: 'right',
   },
   {
@@ -39,15 +46,38 @@ export const BUNDLED_HOUSE_PACKS: HousePackSummary[] = [
     garageSideDefault: 'right',
   },
   {
+    id: 'split_level_2car',
+    name: 'Split-level, 2-car garage',
+    meshProfile: 'split_level',
+    garageSideDefault: 'right',
+  },
+  {
     id: 'two_story_box',
     name: 'Two-story box',
     meshProfile: 'two_story_box',
     garageSideDefault: 'right',
   },
+  {
+    id: 'cape_cod_1car',
+    name: 'Cape Cod, 1-car garage',
+    meshProfile: 'cape_cod',
+    garageSideDefault: 'right',
+  },
+  {
+    id: 'craftsman_bungalow',
+    name: 'Craftsman bungalow',
+    meshProfile: 'craftsman',
+    garageSideDefault: 'right',
+  },
 ];
 
 const isMeshProfile = (value: unknown): value is MeshProfileId =>
-  value === 'split_level' || value === 'ranch' || value === 'two_story_box';
+  value === 'split_level' ||
+  value === 'ranch' ||
+  value === 'ranch_2car' ||
+  value === 'two_story_box' ||
+  value === 'cape_cod' ||
+  value === 'craftsman';
 
 export const meshProfileForPackId = (packId: string): MeshProfileId => {
   const pack = BUNDLED_HOUSE_PACKS.find((p) => p.id === packId);

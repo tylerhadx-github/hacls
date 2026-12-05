@@ -24,6 +24,12 @@
             <option value="cloudflare_tunnel">Cloudflare Tunnel</option>
           </select>
         </label>
+        <p class="field-hint">
+          <strong>Own domain</strong> (DDNS + reverse proxy or port forward to Home Assistant) is the path for visitor
+          <strong>audio</strong> with <code>audioServing: public_ok</code>.
+          <strong>Cloudflare Tunnel</strong> (free plan) is fine for the page and now-playing JSON only — song audio is forced off.
+          <strong>LAN only</strong> keeps the page on your network; use <code>lan_only</code> or <code>public_ok</code> for local audio.
+        </p>
         <label>
           Domain / public hostname
           <input v-model="form.domain" type="text" autocomplete="off" placeholder="lights.example.com" />
@@ -45,6 +51,11 @@
             <option value="public_ok">Public OK</option>
           </select>
         </label>
+        <p class="field-hint">
+          Default is off (title and progress only). Use <strong>LAN only</strong> for devices on your home network.
+          Use <strong>Public OK</strong> only with <strong>Own domain</strong> (or LAN) when you accept hosting song audio on your hostname —
+          not available with Cloudflare Tunnel on the free plan (save will reset to off).
+        </p>
         <p v-if="form.access_mode === 'cloudflare_tunnel' && form.audioServing !== 'off'" class="warn">
           Cloudflare Tunnel access forces audioServing off (free-plan terms; client IP checks are unreliable behind the tunnel).
         </p>

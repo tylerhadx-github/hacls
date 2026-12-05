@@ -1,0 +1,10 @@
+{
+  "id": "craftsman_bungalow",
+  "name": "Craftsman bungalow",
+  "version": 1,
+  "meshProfile": "craftsman",
+  "garageSideDefault": "right",
+  "dimensions": {},
+  "anchors": [],
+  "cameraPresets": []
+}

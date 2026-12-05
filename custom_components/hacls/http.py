@@ -40,6 +40,7 @@ from .library import (
     async_put_mappings,
     async_put_show,
 )
+from .legacy_import import LegacyImportError, async_detect_legacy, async_import_legacy
 from .packs import async_list_packs
 from .public_access import audio_allowed, settings_audio_serving
 from .schedule import ScheduleError, ScheduleService, validate_schedule_body
@@ -739,6 +740,51 @@ class HaclsPacksView(HomeAssistantView):
         return self.json({"packs": await async_list_packs(hass)})
 
 
+class HaclsLegacyDetectView(HomeAssistantView):
+    """Read-only scan for a legacy HA Christmas playlist setup."""
+
+    url = "/api/hacls/legacy/detect"
+    name = "hacls:legacy_detect"
+    requires_auth = True
+
+    async def get(self, request: web.Request) -> web.Response:  # noqa: N802
+        _assert_admin(request)
+        hass: HomeAssistant = request.app["hass"]
+        return self.json(await async_detect_legacy(hass))
+
+
+class HaclsLegacyImportView(HomeAssistantView):
+    """Import detected legacy songs into HACLS library/schedule storage."""
+
+    url = "/api/hacls/legacy/import"
+    name = "hacls:legacy_import"
+    requires_auth = True
+
+    async def post(self, request: web.Request) -> web.Response:  # noqa: N802
+        _assert_admin(request)
+        hass: HomeAssistant = request.app["hass"]
+        body: Any = {}
+        if request.can_read_body:
+            try:
+                parsed = await request.json()
+            except Exception as err:
+                raise web.HTTPBadRequest(text="Expected a JSON object") from err
+            if parsed is None:
+                body = {}
+            elif not isinstance(parsed, dict):
+                raise web.HTTPBadRequest(text="Expected a JSON object")
+            else:
+                body = parsed
+        try:
+            result = await async_import_legacy(hass, body)
+        except LegacyImportError as err:
+            raise web.HTTPBadRequest(text=str(err)) from err
+        except Exception as err:  # noqa: BLE001 — unexpected I/O → 500
+            _LOGGER.exception("HACLS legacy import failed")
+            raise web.HTTPInternalServerError(text="Legacy import failed") from err
+        return self.json(result)
+
+
 def async_register_views(hass: HomeAssistant) -> None:
     """Register all HACLS views. Called once per Home Assistant run."""
     for view in (
@@ -759,5 +805,7 @@ def async_register_views(hass: HomeAssistant) -> None:
         HaclsScheduleStartView,
         HaclsScheduleStopView,
         HaclsPacksView,
+        HaclsLegacyDetectView,
+        HaclsLegacyImportView,
     ):
         hass.http.register_view(view)

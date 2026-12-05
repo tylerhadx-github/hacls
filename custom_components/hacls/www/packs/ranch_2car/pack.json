@@ -1,0 +1,10 @@
+{
+  "id": "ranch_2car",
+  "name": "Midwest ranch, 2-car garage",
+  "version": 1,
+  "meshProfile": "ranch_2car",
+  "garageSideDefault": "right",
+  "dimensions": {},
+  "anchors": [],
+  "cameraPresets": []
+}

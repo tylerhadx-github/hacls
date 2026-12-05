@@ -361,4 +361,4 @@ Docker `playlist-player/` is **read-only reference** for UX/sync math; do not re
 
 ## Final status
 
-Architecture **APPROVE** for 0.6.0 all-six thin scope. Ready for orchestrator to open implementation workstreams against this contract. Not implemented. Not deployed.
+Implemented on `main`, tagged **v0.6.0**. Security APPROVE; QA PASS (local builds; live HA unverified). **READY FOR APPROVAL** to install/update HACS and restart HA — not deployed to cougar from this session.

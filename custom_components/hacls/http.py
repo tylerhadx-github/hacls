@@ -405,47 +405,52 @@ class HaclsAnalyzeView(HomeAssistantView):
 
         hass: HomeAssistant = request.app["hass"]
         lock = _analyze_lock(hass)
-        if lock.locked():
+        # Synchronous busy flag so concurrent requests get 429 instead of queuing.
+        domain_data = hass.data.setdefault(DOMAIN, {})
+        if lock.locked() or domain_data.get("_analyze_busy"):
             raise web.HTTPTooManyRequests(text="Song analysis is already running. Try again shortly.")
+        domain_data["_analyze_busy"] = True
+        try:
+            async with lock:
+                try:
+                    reader = await request.multipart()
+                except Exception as err:
+                    raise web.HTTPBadRequest(
+                        text="Expected a multipart upload with field 'file'."
+                    ) from err
 
-        async with lock:
-            try:
-                reader = await request.multipart()
-            except Exception as err:
-                raise web.HTTPBadRequest(
-                    text="Expected a multipart upload with field 'file'."
-                ) from err
-
-            data: bytes | None = None
-            filename = "upload.bin"
-            while True:
-                part = await reader.next()
-                if part is None:
+                data: bytes | None = None
+                filename = "upload.bin"
+                while True:
+                    part = await reader.next()
+                    if part is None:
+                        break
+                    if part.name != "file":
+                        await _read_upload_part(part, budget=MAX_FILE_BYTES)
+                        continue
+                    filename = Path(part.filename or filename).name or filename
+                    data = await _read_upload_part(part, budget=MAX_FILE_BYTES)
                     break
-                if part.name != "file":
-                    await _read_upload_part(part, budget=MAX_FILE_BYTES)
-                    continue
-                filename = Path(part.filename or filename).name or filename
-                data = await _read_upload_part(part, budget=MAX_FILE_BYTES)
-                break
 
-            if data is None:
-                raise web.HTTPBadRequest(text="Missing multipart field 'file'.")
+                if data is None:
+                    raise web.HTTPBadRequest(text="Missing multipart field 'file'.")
 
-            try:
-                result = await asyncio.wait_for(
-                    hass.async_add_executor_job(analyze_audio_bytes, data, filename),
-                    timeout=float(MAX_DURATION_SECONDS),
-                )
-            except TimeoutError as err:
-                raise web.HTTPRequestTimeout(text="Song analysis timed out.") from err
-            except AnalyzeError as err:
-                raise web.HTTPBadRequest(text=str(err)) from err
-            except Exception as err:  # noqa: BLE001 — surface unexpected failures cleanly
-                _LOGGER.exception("HACLS analyze failed for %s", filename)
-                raise web.HTTPInternalServerError(text="Song analysis failed.") from err
+                try:
+                    result = await asyncio.wait_for(
+                        hass.async_add_executor_job(analyze_audio_bytes, data, filename),
+                        timeout=float(MAX_DURATION_SECONDS),
+                    )
+                except TimeoutError as err:
+                    raise web.HTTPRequestTimeout(text="Song analysis timed out.") from err
+                except AnalyzeError as err:
+                    raise web.HTTPBadRequest(text=str(err)) from err
+                except Exception as err:  # noqa: BLE001 — surface unexpected failures cleanly
+                    _LOGGER.exception("HACLS analyze failed for %s", filename)
+                    raise web.HTTPInternalServerError(text="Song analysis failed.") from err
 
-            return self.json(result)
+                return self.json(result)
+        finally:
+            domain_data["_analyze_busy"] = False
 
 
 class HaclsLibraryView(HomeAssistantView):

@@ -153,11 +153,11 @@ A show should not depend on a vendor cloud. HACLS prefers local control (LIFX LA
 - [x] Browser-side beat analysis bridge (superseded for HACS by in-integration analyze)
 - [x] Now-playing inside the integration (MQTT play topic → sensor + `/api/hacls/nowplaying`)
 - [x] Python song analysis inside the integration (`POST /api/hacls/analyze`)
-- [ ] Public visitor page + audio streaming inside the integration (still Docker for now)
-- [ ] Show schedule / playlist loop managed from HACLS
-- [ ] More house styles and device packs
+- [x] Public visitor page + audio streaming inside the integration (`/hacls_static/public/`, audioServing policy)
+- [x] Show schedule / playlist loop managed from HACLS (`switch.hacls_schedule`; disable any old HA loop automation when enabling)
+- [x] More house styles (bundled packs: split-level, ranch, two-story)
 - [x] Live House tab: Three.js house that mirrors live smart-device state (session auth)
-- [ ] Show install wizard, and a Lovelace 3D card inside Home Assistant
+- [x] Show install wizard (config flow + panel checklist); Lovelace iframe docs for `?view=preview3d`
 
 ## Repository layout
 

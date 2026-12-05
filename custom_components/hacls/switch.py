@@ -35,7 +35,7 @@ class HaclsScheduleSwitch(SwitchEntity):
 
     def __init__(self, entry: ConfigEntry, service: ScheduleService) -> None:
         self._service = service
-        self._attr_unique_id = f"{DOMAIN}_schedule"
+        self._attr_unique_id = f"{DOMAIN}_schedule_switch"
         self._attr_device_info = {"identifiers": {(DOMAIN, entry.entry_id)}, "name": "HACLS"}
         self._enabled = bool(service.get_schedule().get("enabled"))
         self._unsub: Callable[[], None] | None = None

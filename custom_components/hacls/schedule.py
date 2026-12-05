@@ -228,6 +228,8 @@ class ScheduleService:
     _window_timer: asyncio.TimerHandle | None = None
     _listeners: list[Callable[[], None]] = field(default_factory=list)
     _manual_stopped: bool = False
+    _publishing: bool = False
+    _publish_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
 
     def add_listener(self, listener: Callable[[], None]) -> Callable[[], None]:
         self._listeners.append(listener)
@@ -402,8 +404,8 @@ class ScheduleService:
             self._ends_at = None
             self._notify()
             return
-        if self._state != SCHEDULE_STATE_PLAYING:
-            await self._async_publish_current()
+        if self._state != SCHEDULE_STATE_PLAYING and not self._publishing:
+            await self._async_publish_current(force=False)
 
     async def async_start(self, *, force: bool = False) -> dict[str, Any]:
         self._manual_stopped = False
@@ -419,6 +421,9 @@ class ScheduleService:
             await self.hass.async_add_executor_job(_save)
             self._schedule = normalize_schedule(updated)
 
+        if self._state == SCHEDULE_STATE_PLAYING and not force:
+            return {"ok": True, "reason": "already_playing", "state": self._state}
+
         active, err = is_within_window(self.hass, self._settings)
         if err and not force:
             self._state = SCHEDULE_STATE_WAITING
@@ -429,7 +434,7 @@ class ScheduleService:
             self._notify()
             return {"ok": False, "reason": "outside_window", "state": self._state}
 
-        await self._async_publish_current()
+        await self._async_publish_current(force=force)
         return {"ok": True, "state": self._state}
 
     async def async_stop(self) -> dict[str, Any]:
@@ -460,7 +465,22 @@ class ScheduleService:
             self._manual_stopped = False
             self._notify()
 
-    async def _async_publish_current(self) -> None:
+    async def _async_publish_current(self, *, force: bool = False) -> None:
+        """Publish the current playlist item. Serialized so evaluate/start cannot double-fire."""
+        async with self._publish_lock:
+            if self._publishing:
+                return
+            # Overlapping evaluate while already playing must not republish.
+            # Advance/start(force) pass force=True to move to the next cue.
+            if not force and self._state == SCHEDULE_STATE_PLAYING:
+                return
+            self._publishing = True
+            try:
+                await self._async_publish_current_unlocked()
+            finally:
+                self._publishing = False
+
+    async def _async_publish_current_unlocked(self) -> None:
         playlist: list[str] = list(self._schedule.get("playlist") or [])
         if not playlist:
             _LOGGER.warning("HACLS schedule: playlist empty")
@@ -571,7 +591,7 @@ class ScheduleService:
             self._ends_at = None
             self._notify()
             return
-        await self._async_publish_current()
+        await self._async_publish_current(force=True)
 
     async def async_stop_service(self) -> None:
         self._cancel_timer()

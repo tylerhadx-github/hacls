@@ -9,7 +9,11 @@
     <p v-if="statusMsg" class="status" :class="statusMsg.kind" role="status">{{ statusMsg.message }}</p>
 
     <div class="status-card" v-if="SESSION_MODE">
-      <div><strong>Status:</strong> {{ schedule.status || (schedule.enabled ? 'enabled' : 'idle') }}</div>
+      <div><strong>Status:</strong> {{ schedule.status || (schedule.enabled ? 'waiting' : 'idle') }}</div>
+      <p class="hint">
+        If you still use a Home Assistant playlist-loop automation, turn it off before enabling this switch so MQTT play
+        payloads are not published twice.
+      </p>
       <div v-if="schedule.current_show_id"><strong>Current:</strong> {{ schedule.current_show_id }}</div>
       <div v-if="schedule.next_show_id"><strong>Next:</strong> {{ schedule.next_show_id }}</div>
       <div v-if="schedule.ends_at"><strong>Ends at:</strong> {{ schedule.ends_at }}</div>

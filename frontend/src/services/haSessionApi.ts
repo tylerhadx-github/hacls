@@ -450,7 +450,7 @@ export interface SessionSchedule {
   enabled: boolean;
   playlist: string[];
   forceOutsideWindow: boolean;
-  /** Optional live status fields when the schedule engine is present. */
+  /** Live engine state string (`idle` | `waiting` | `playing` | `stopped`). */
   status?: string;
   window_active?: boolean;
   current_show_id?: string | null;
@@ -459,27 +459,72 @@ export interface SessionSchedule {
   ends_at?: string | null;
 }
 
+const parseSchedulePayload = (data: unknown, fallback?: SessionSchedule): SessionSchedule => {
+  const empty: SessionSchedule = fallback ?? {
+    version: 1,
+    enabled: false,
+    playlist: [],
+    forceOutsideWindow: false,
+  };
+  if (!isUsableBody(data)) return empty;
+  const row = data as Record<string, unknown>;
+  const statusObj =
+    row.status && typeof row.status === 'object' && !Array.isArray(row.status)
+      ? (row.status as Record<string, unknown>)
+      : null;
+  const statusString =
+    typeof row.status === 'string'
+      ? row.status
+      : statusObj && typeof statusObj.state === 'string'
+        ? statusObj.state
+        : undefined;
+  return {
+    version: typeof row.version === 'number' ? row.version : empty.version,
+    enabled: row.enabled === true,
+    playlist: Array.isArray(row.playlist)
+      ? row.playlist.filter((id): id is string => typeof id === 'string')
+      : empty.playlist,
+    forceOutsideWindow: row.forceOutsideWindow === true,
+    status: statusString,
+    window_active:
+      typeof row.window_active === 'boolean'
+        ? row.window_active
+        : typeof statusObj?.window_active === 'boolean'
+          ? statusObj.window_active
+          : undefined,
+    current_show_id:
+      typeof row.current_show_id === 'string'
+        ? row.current_show_id
+        : typeof statusObj?.current_show_id === 'string'
+          ? statusObj.current_show_id
+          : null,
+    next_show_id:
+      typeof row.next_show_id === 'string'
+        ? row.next_show_id
+        : typeof statusObj?.next_show_id === 'string'
+          ? statusObj.next_show_id
+          : null,
+    playlist_index:
+      typeof row.playlist_index === 'number'
+        ? row.playlist_index
+        : typeof statusObj?.playlist_index === 'number'
+          ? statusObj.playlist_index
+          : undefined,
+    ends_at:
+      typeof row.ends_at === 'string'
+        ? row.ends_at
+        : typeof statusObj?.ends_at === 'string'
+          ? statusObj.ends_at
+          : null,
+  };
+};
+
 export const fetchSessionSchedule = async (): Promise<SessionSchedule> => {
   if (!SESSION_MODE || BASE === '') throw new Error('HACLS session mode is not available in this build.');
   const empty: SessionSchedule = { version: 1, enabled: false, playlist: [], forceOutsideWindow: false };
   try {
     const { data } = await api.get('/hacls/schedule');
-    if (!isUsableBody(data)) return empty;
-    const row = data as Record<string, unknown>;
-    return {
-      version: typeof row.version === 'number' ? row.version : 1,
-      enabled: row.enabled === true,
-      playlist: Array.isArray(row.playlist)
-        ? row.playlist.filter((id): id is string => typeof id === 'string')
-        : [],
-      forceOutsideWindow: row.forceOutsideWindow === true,
-      status: toOptionalString(row.status),
-      window_active: typeof row.window_active === 'boolean' ? row.window_active : undefined,
-      current_show_id: typeof row.current_show_id === 'string' ? row.current_show_id : null,
-      next_show_id: typeof row.next_show_id === 'string' ? row.next_show_id : null,
-      playlist_index: typeof row.playlist_index === 'number' ? row.playlist_index : undefined,
-      ends_at: typeof row.ends_at === 'string' ? row.ends_at : null,
-    };
+    return parseSchedulePayload(data, empty);
   } catch (err: unknown) {
     if (isSessionNotFound(err)) return empty;
     throw new Error(axiosMessage(err, 'Could not load the schedule.'));
@@ -496,15 +541,7 @@ export const putSessionSchedule = async (schedule: SessionSchedule): Promise<Ses
       forceOutsideWindow: schedule.forceOutsideWindow,
     });
     if (isUsableBody(data)) {
-      const row = data as Record<string, unknown>;
-      return {
-        ...schedule,
-        enabled: row.enabled === true,
-        playlist: Array.isArray(row.playlist)
-          ? row.playlist.filter((id): id is string => typeof id === 'string')
-          : schedule.playlist,
-        forceOutsideWindow: row.forceOutsideWindow === true,
-      };
+      return parseSchedulePayload(data, schedule);
     }
     return schedule;
   } catch (err: unknown) {
@@ -549,9 +586,13 @@ export const fetchSessionPacks = async (): Promise<SessionHousePack[]> => {
   if (!SESSION_MODE || BASE === '') throw new Error('HACLS session mode is not available in this build.');
   try {
     const { data } = await api.get('/hacls/packs');
-    if (!Array.isArray(data)) return [];
+    const list = Array.isArray(data)
+      ? data
+      : isUsableBody(data) && Array.isArray((data as { packs?: unknown }).packs)
+        ? ((data as { packs: unknown[] }).packs)
+        : [];
     const out: SessionHousePack[] = [];
-    for (const item of data) {
+    for (const item of list) {
       if (!item || typeof item !== 'object') continue;
       const row = item as Record<string, unknown>;
       if (typeof row.id !== 'string') continue;

@@ -129,7 +129,7 @@ class HaclsScheduleSensor(SensorEntity):
 
     def __init__(self, entry: ConfigEntry, service: ScheduleService) -> None:
         self._service = service
-        self._attr_unique_id = f"{DOMAIN}_schedule"
+        self._attr_unique_id = f"{DOMAIN}_schedule_sensor"
         self._attr_device_info = {"identifiers": {(DOMAIN, entry.entry_id)}, "name": "HACLS"}
         self._state = SCHEDULE_STATE_IDLE
         self._attrs: dict[str, Any] = {}

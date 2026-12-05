@@ -1,4 +1,4 @@
-"""HACLS sensors: public page URL and now-playing title."""
+"""HACLS sensors: public page URL, now-playing title, and schedule status."""
 
 from __future__ import annotations
 
@@ -15,10 +15,13 @@ from .const import (
     CONF_DOMAIN,
     CONF_PLAYER_URL,
     DATA_NOWPLAYING,
+    DATA_SCHEDULE,
     DOMAIN,
     IDLE_SONG_TITLE,
+    SCHEDULE_STATE_IDLE,
 )
 from .nowplaying import NowPlayingService
+from .schedule import ScheduleService
 
 
 async def async_setup_entry(
@@ -26,12 +29,15 @@ async def async_setup_entry(
     entry: ConfigEntry,
     async_add_entities: AddEntitiesCallback,
 ) -> None:
-    """Set up the public page URL and now-playing sensors."""
+    """Set up the public page URL, now-playing, and schedule sensors."""
     data = {**(entry.data or {}), **(entry.options or {})}
     service = (hass.data.get(DOMAIN) or {}).get(DATA_NOWPLAYING)
+    schedule = (hass.data.get(DOMAIN) or {}).get(DATA_SCHEDULE)
     entities: list[SensorEntity] = [HaclsPublicPageUrlSensor(entry, data)]
     if isinstance(service, NowPlayingService):
         entities.append(HaclsNowPlayingSensor(entry, service))
+    if isinstance(schedule, ScheduleService):
+        entities.append(HaclsScheduleSensor(entry, schedule))
     async_add_entities(entities)
 
 
@@ -111,3 +117,47 @@ class HaclsNowPlayingSensor(SensorEntity):
             "effective_start_time_utc": self._snapshot.get("effective_start_time_utc"),
             "light_startup_offset_seconds": self._snapshot.get("light_startup_offset_seconds"),
         }
+
+
+class HaclsScheduleSensor(SensorEntity):
+    """State: idle | waiting | playing | stopped. No ticking clock attributes."""
+
+    _attr_has_entity_name = True
+    _attr_translation_key = "schedule"
+    _attr_name = "Schedule"
+    _attr_icon = "mdi:playlist-play"
+
+    def __init__(self, entry: ConfigEntry, service: ScheduleService) -> None:
+        self._service = service
+        self._attr_unique_id = f"{DOMAIN}_schedule"
+        self._attr_device_info = {"identifiers": {(DOMAIN, entry.entry_id)}, "name": "HACLS"}
+        self._state = SCHEDULE_STATE_IDLE
+        self._attrs: dict[str, Any] = {}
+        self._refresh()
+        self._unsub: Callable[[], None] | None = None
+
+    def _refresh(self) -> None:
+        snap = self._service.snapshot()
+        self._state = snap.state
+        self._attrs = self._service.sensor_attributes()
+
+    async def async_added_to_hass(self) -> None:
+        @callback
+        def _on_change() -> None:
+            self._refresh()
+            self.async_write_ha_state()
+
+        self._unsub = self._service.add_listener(_on_change)
+
+    async def async_will_remove_from_hass(self) -> None:
+        if self._unsub is not None:
+            self._unsub()
+            self._unsub = None
+
+    @property
+    def native_value(self) -> str:
+        return self._state
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        return dict(self._attrs)

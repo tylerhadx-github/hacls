@@ -1,17 +1,12 @@
 """Config flow for HACLS.
 
-Steps: confirm the setup, check MQTT (shows run over MQTT on the play topic),
-then choose how the public now-playing page is reached (LAN only, an own domain
-through a reverse proxy, or a Cloudflare Tunnel) and enter the domain. The
-resulting page URL and topic are stored in the config entry as non-secret data;
-a sensor exposes the URL. The full domain wizard (DNS checks, generated proxy
-config) is a later addition.
-
-The options flow (Configure in the UI) edits the same fields afterwards.
+Steps: confirm → MQTT topic → access mode → domain/player URL → house pack →
+schedule defaults → audioServing. Defaults are written into config/hacls/settings.json.
 """
 
 from __future__ import annotations
 
+import copy
 import re
 from typing import Any
 from urllib.parse import urlsplit
@@ -29,13 +24,32 @@ from .const import (
     ACCESS_LAN,
     ACCESS_MODES,
     ACCESS_OWN_DOMAIN,
+    ACCESS_TUNNEL,
+    AUDIO_SERVING_LAN_ONLY,
+    AUDIO_SERVING_MODES,
+    AUDIO_SERVING_OFF,
     CONF_ACCESS_MODE,
+    CONF_AUDIO_SERVING,
     CONF_DOMAIN,
+    CONF_HOUSE_PACK_ID,
     CONF_MQTT_TOPIC,
     CONF_PLAYER_URL,
+    CONF_SCHEDULE_ENABLED,
+    CONF_SCHEDULE_END,
+    DEFAULT_AUDIO_SERVING,
+    DEFAULT_HOUSE_PACK_ID,
     DEFAULT_MQTT_PLAY_TOPIC,
+    DEFAULT_SCHEDULE_END,
     DOMAIN,
 )
+from .packs import async_list_packs
+from .settings import (
+    async_save_settings,
+    coerce_audio_for_access,
+    default_settings,
+)
+from .storage_paths import ensure_storage_dirs, hacls_root, schedule_path
+from .schedule import default_schedule, save_schedule_sync
 
 _HOSTNAME_RE = re.compile(r"^(?!-)[a-z0-9-]{1,63}(?<!-)(\.(?!-)[a-z0-9-]{1,63}(?<!-))+$")
 
@@ -91,9 +105,22 @@ def clean_topic(raw: str) -> str | None:
 
 def page_url_for(access_mode: str, domain: str | None) -> str | None:
     """Public page URL for the proxied modes; LAN mode stores its own optional URL."""
-    if domain and access_mode in (ACCESS_OWN_DOMAIN, "cloudflare_tunnel"):
+    if domain and access_mode in (ACCESS_OWN_DOMAIN, ACCESS_TUNNEL):
         return f"https://{domain}"
     return None
+
+
+def _valid_hhmmss(value: str) -> bool:
+    parts = value.strip().split(":")
+    if len(parts) not in (2, 3):
+        return False
+    try:
+        hour = int(parts[0])
+        minute = int(parts[1])
+        second = int(parts[2]) if len(parts) == 3 else 0
+    except ValueError:
+        return False
+    return 0 <= hour <= 23 and 0 <= minute <= 59 and 0 <= second <= 59
 
 
 class _MqttCheck:
@@ -125,6 +152,12 @@ class HaclsConfigFlow(_MqttCheck, ConfigFlow, domain=DOMAIN):
     def __init__(self) -> None:
         self._access_mode: str = ACCESS_LAN
         self._mqtt_topic: str = DEFAULT_MQTT_PLAY_TOPIC
+        self._domain: str | None = None
+        self._player_url: str | None = None
+        self._house_pack_id: str = DEFAULT_HOUSE_PACK_ID
+        self._schedule_enabled: bool = False
+        self._schedule_end: str = DEFAULT_SCHEDULE_END
+        self._audio_serving: str = DEFAULT_AUDIO_SERVING
 
     async def async_step_user(
         self, user_input: dict[str, Any] | None = None
@@ -167,15 +200,7 @@ class HaclsConfigFlow(_MqttCheck, ConfigFlow, domain=DOMAIN):
         if user_input is not None:
             self._access_mode = user_input.get(CONF_ACCESS_MODE, ACCESS_LAN)
             if self._access_mode == ACCESS_LAN:
-                return self.async_create_entry(
-                    title="HACLS",
-                    data={
-                        CONF_ACCESS_MODE: ACCESS_LAN,
-                        CONF_DOMAIN: None,
-                        CONF_PLAYER_URL: None,
-                        CONF_MQTT_TOPIC: self._mqtt_topic,
-                    },
-                )
+                return await self.async_step_house_pack()
             return await self.async_step_domain()
 
         return self.async_show_form(
@@ -195,20 +220,130 @@ class HaclsConfigFlow(_MqttCheck, ConfigFlow, domain=DOMAIN):
             if domain is None:
                 errors[CONF_DOMAIN] = "invalid_domain"
             else:
-                return self.async_create_entry(
-                    title="HACLS",
-                    data={
-                        CONF_ACCESS_MODE: self._access_mode,
-                        CONF_DOMAIN: domain,
-                        CONF_PLAYER_URL: page_url_for(self._access_mode, domain),
-                        CONF_MQTT_TOPIC: self._mqtt_topic,
-                    },
-                )
+                self._domain = domain
+                self._player_url = page_url_for(self._access_mode, domain)
+                return await self.async_step_house_pack()
 
         return self.async_show_form(
             step_id="domain",
             data_schema=vol.Schema({vol.Required(CONF_DOMAIN): str}),
             errors=errors,
+        )
+
+    async def async_step_house_pack(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Pick a bundled house pack (fallback id when packs are not installed yet)."""
+        packs = await async_list_packs(self.hass)
+        pack_ids = [p["id"] for p in packs if isinstance(p.get("id"), str)]
+        if DEFAULT_HOUSE_PACK_ID not in pack_ids:
+            pack_ids.insert(0, DEFAULT_HOUSE_PACK_ID)
+        choices = pack_ids or [DEFAULT_HOUSE_PACK_ID]
+
+        if user_input is not None:
+            pack_id = user_input.get(CONF_HOUSE_PACK_ID, DEFAULT_HOUSE_PACK_ID)
+            if pack_id not in choices:
+                pack_id = DEFAULT_HOUSE_PACK_ID
+            self._house_pack_id = pack_id
+            return await self.async_step_schedule_defaults()
+
+        return self.async_show_form(
+            step_id="house_pack",
+            data_schema=vol.Schema(
+                {
+                    vol.Required(
+                        CONF_HOUSE_PACK_ID, default=DEFAULT_HOUSE_PACK_ID
+                    ): vol.In(choices)
+                }
+            ),
+        )
+
+    async def async_step_schedule_defaults(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Schedule enable flag and nightly end time (default disabled)."""
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            end = (user_input.get(CONF_SCHEDULE_END) or DEFAULT_SCHEDULE_END).strip()
+            if not _valid_hhmmss(end):
+                errors[CONF_SCHEDULE_END] = "invalid_time"
+            else:
+                if len(end.split(":")) == 2:
+                    end = f"{end}:00"
+                self._schedule_end = end
+                self._schedule_enabled = bool(user_input.get(CONF_SCHEDULE_ENABLED, False))
+                return await self.async_step_audio_serving()
+
+        return self.async_show_form(
+            step_id="schedule_defaults",
+            data_schema=vol.Schema(
+                {
+                    vol.Required(CONF_SCHEDULE_ENABLED, default=False): bool,
+                    vol.Required(CONF_SCHEDULE_END, default=DEFAULT_SCHEDULE_END): str,
+                }
+            ),
+            errors=errors,
+        )
+
+    async def async_step_audio_serving(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Audio serving policy (tunnel forbids public_ok)."""
+        errors: dict[str, str] = {}
+        allowed = list(AUDIO_SERVING_MODES)
+        if self._access_mode == ACCESS_TUNNEL:
+            allowed = [AUDIO_SERVING_OFF, AUDIO_SERVING_LAN_ONLY]
+
+        if user_input is not None:
+            mode = user_input.get(CONF_AUDIO_SERVING, DEFAULT_AUDIO_SERVING)
+            if mode not in allowed:
+                errors[CONF_AUDIO_SERVING] = "invalid_audio_serving"
+            else:
+                self._audio_serving = coerce_audio_for_access(mode, self._access_mode)
+                return await self._async_finish()
+
+        return self.async_show_form(
+            step_id="audio_serving",
+            data_schema=vol.Schema(
+                {
+                    vol.Required(
+                        CONF_AUDIO_SERVING, default=DEFAULT_AUDIO_SERVING
+                    ): vol.In(allowed)
+                }
+            ),
+            errors=errors,
+        )
+
+    async def _async_finish(self) -> ConfigFlowResult:
+        """Write settings/schedule defaults and create the config entry."""
+        settings = default_settings()
+        settings["housePackId"] = self._house_pack_id
+        settings["audioServing"] = self._audio_serving
+        settings["setupComplete"] = False
+        show_window = copy.deepcopy(settings["showWindow"])
+        show_window["end"] = self._schedule_end
+        settings["showWindow"] = show_window
+
+        await async_save_settings(self.hass, settings)
+
+        schedule = default_schedule()
+        schedule["enabled"] = self._schedule_enabled
+        root = hacls_root(self.hass)
+
+        def _write_schedule() -> None:
+            ensure_storage_dirs(root)
+            save_schedule_sync(schedule_path(root), schedule)
+
+        await self.hass.async_add_executor_job(_write_schedule)
+
+        return self.async_create_entry(
+            title="HACLS",
+            data={
+                CONF_ACCESS_MODE: self._access_mode,
+                CONF_DOMAIN: self._domain,
+                CONF_PLAYER_URL: self._player_url,
+                CONF_MQTT_TOPIC: self._mqtt_topic,
+            },
         )
 
     @staticmethod

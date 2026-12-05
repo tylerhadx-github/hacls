@@ -17,30 +17,57 @@
       },
       "domain": {
         "title": "Your domain",
-        "description": "Point your domain (or DDNS host) at the player page on port 5003 through your reverse proxy. The saved page URL is that domain with https in front of it.",
+        "description": "Point your domain (or DDNS host) at Home Assistant (or the public visitor page). The saved page URL is that domain with https in front of it. Prefer /hacls_static/public/ on this Home Assistant for new installs.",
         "data": {
           "domain": "Domain"
         }
       },
       "player_url": {
         "title": "Player address",
-        "description": "Optional. The address of the player page on your LAN, for example http://192.168.0.20:5003. Leave empty if you do not want one recorded.",
+        "description": "Optional. The address of the public page on your LAN, for example http://homeassistant.local:8123/hacls_static/public/. Leave empty if you do not want one recorded.",
         "data": {
           "player_url": "Player URL"
         }
       },
       "mqtt": {
         "title": "MQTT",
-        "description": "Shows run over MQTT: the show loop publishes the song on the play topic and the player listens on it. {mqtt_state} For a broker, install and start the Mosquitto broker add-on from Settings > Add-ons, or configure an existing broker for the MQTT integration. The Docker player uses the same broker (MQTT_HOST, MQTT_PORT, and its credentials).",
+        "description": "Shows run over MQTT: the show loop publishes the song on the play topic and HACLS listens on it. {mqtt_state} For a broker, install and start the Mosquitto broker add-on from Settings > Add-ons, or configure an existing broker for the MQTT integration.",
         "data": {
           "mqtt_play_topic": "Play topic"
+        }
+      },
+      "house_pack": {
+        "title": "House pack",
+        "description": "Choose the 3D house style used in Live House and the Designer. You can change this later in Settings.",
+        "data": {
+          "house_pack_id": "House pack"
+        }
+      },
+      "schedule_defaults": {
+        "title": "Show schedule",
+        "description": "Nightly playlist loop defaults. Leave disabled until you have saved shows and mappings. End time is local Home Assistant time.",
+        "data": {
+          "schedule_enabled": "Enable schedule after setup",
+          "schedule_end": "Show window end (HH:MM:SS)"
+        }
+      },
+      "audio_serving": {
+        "title": "Public audio",
+        "description": "Whether visitors can stream show audio from this Home Assistant. Default is off (title and progress only). Cloudflare Tunnel forbids public_ok (free-plan hosting terms); use lan_only or off.",
+        "data": {
+          "audio_serving": "Audio serving"
+        },
+        "data_description": {
+          "audio_serving": "off = no audio URLs; lan_only = private/LAN clients only; public_ok = any client (own domain / LAN only)."
         }
       }
     },
     "error": {
       "invalid_domain": "Enter a domain such as lights.example.com",
       "invalid_url": "Enter a URL starting with http:// or https://",
-      "invalid_topic": "Enter a topic such as christmas/lights/play, without + or #"
+      "invalid_topic": "Enter a topic such as christmas/lights/play, without + or #",
+      "invalid_time": "Enter a time such as 22:00:00",
+      "invalid_audio_serving": "Choose off, lan_only, or public_ok (public_ok is not allowed with Cloudflare Tunnel)"
     },
     "abort": {
       "already_configured": "HACLS is already set up."
@@ -60,21 +87,21 @@
       },
       "domain": {
         "title": "Your domain",
-        "description": "Point your domain (or DDNS host) at the player page on port 5003 through your reverse proxy. The saved page URL is that domain with https in front of it.",
+        "description": "Point your domain (or DDNS host) at Home Assistant (or the public visitor page). The saved page URL is that domain with https in front of it. Prefer /hacls_static/public/ on this Home Assistant for new installs.",
         "data": {
           "domain": "Domain"
         }
       },
       "player_url": {
         "title": "Player address",
-        "description": "Optional. The address of the player page on your LAN, for example http://192.168.0.20:5003. Leave empty if you do not want one recorded.",
+        "description": "Optional. The address of the public page on your LAN, for example http://homeassistant.local:8123/hacls_static/public/. Leave empty if you do not want one recorded.",
         "data": {
           "player_url": "Player URL"
         }
       },
       "mqtt": {
         "title": "MQTT",
-        "description": "Shows run over MQTT: the show loop publishes the song on the play topic and the player listens on it. {mqtt_state} For a broker, install and start the Mosquitto broker add-on from Settings > Add-ons, or configure an existing broker for the MQTT integration. The Docker player uses the same broker (MQTT_HOST, MQTT_PORT, and its credentials).",
+        "description": "Shows run over MQTT: the show loop publishes the song on the play topic and HACLS listens on it. {mqtt_state} For a broker, install and start the Mosquitto broker add-on from Settings > Add-ons, or configure an existing broker for the MQTT integration.",
         "data": {
           "mqtt_play_topic": "Play topic"
         }
@@ -93,6 +120,14 @@
       },
       "now_playing": {
         "name": "Now playing"
+      },
+      "schedule": {
+        "name": "Schedule"
+      }
+    },
+    "switch": {
+      "schedule": {
+        "name": "Schedule"
       }
     }
   }

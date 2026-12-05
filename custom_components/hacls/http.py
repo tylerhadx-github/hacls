@@ -1,38 +1,54 @@
-"""Authenticated HTTP views for HACLS.
+"""HTTP views for HACLS (authenticated designer + public visitor).
 
-These exist because the Designer is a static web app: it cannot see the login Home Assistant already
-has, and nothing injects a token into it. A view requires an authenticated request by default, so when
-the browser inside the sidebar panel calls one of these paths it carries the user's own credentials and
-the user never pastes a long-lived access token.
-
-- `/api/hacls/health` reports that the integration is loaded.
-- `/api/hacls/entities` returns the lights and switches Home Assistant knows about, with the effect
-  list and live state the Designer needs. Same-origin, so there is no CORS exception to grant.
-- `/api/hacls/scripts` lists scripts (entity-level data), and
-  `/api/hacls/scripts/<object_id>` returns one script's stored config from scripts.yaml (read-only).
-- `/api/hacls/config` returns the validated installation defaults used to generate scripts.
-- `/api/hacls/nowplaying` returns live now-playing state (MQTT play topic), same camelCase shape
-  as the Docker playlist player.
-- `/api/hacls/analyze` accepts a multipart audio upload and returns Designer-shaped analysis JSON.
-
-Nothing here opens a network listener. Reads are the primary path; analyze is an authenticated POST
-that never writes Home Assistant config.
+Authenticated routes require an HA admin session (sidebar panel credentials).
+Public routes are read-only now-playing and policy-gated audio.
 """
 
 from __future__ import annotations
 
 import asyncio
-import json
 import logging
 from pathlib import Path
 from typing import Any
 
 from aiohttp import web
 from homeassistant.components.http import HomeAssistantView
+from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 
 from .audio_analyze import MAX_DURATION_SECONDS, MAX_FILE_BYTES
-
+from .const import (
+    ACCESS_TUNNEL,
+    CONF_ACCESS_MODE,
+    CONF_MQTT_TOPIC,
+    DATA_ANALYZE_LOCK,
+    DATA_NOWPLAYING,
+    DATA_SCHEDULE,
+    DOMAIN,
+    MAX_AUDIO_BYTES,
+)
+from .library import (
+    LibraryError,
+    async_delete_show,
+    async_get_audio_path,
+    async_get_mappings,
+    async_get_show,
+    async_list_library,
+    async_put_audio,
+    async_put_mappings,
+    async_put_show,
+)
+from .packs import async_list_packs
+from .public_access import audio_allowed, settings_audio_serving
+from .schedule import ScheduleError, ScheduleService, validate_schedule_body
+from .settings import (
+    SettingsError,
+    async_load_settings,
+    async_save_settings,
+    entry_options_from_body,
+    merged_config,
+    validate_and_build_settings,
+)
 _LOGGER = logging.getLogger(__name__)
 
 # Chunk size when reading the multipart upload so we can abort past MAX_FILE_BYTES.
@@ -115,11 +131,7 @@ def _script_payload(state: Any) -> dict[str, Any]:
 
 
 def _read_script_config(hass: HomeAssistant, object_id: str) -> dict[str, Any] | None:
-    """Read one script from the YAML file Home Assistant uses for scripts (read-only).
-
-    This is the same file the HA config API reads, so scripts created in the UI and
-    scripts written by hand are both covered. The Designer writes nothing here.
-    """
+    """Read one script from the YAML file Home Assistant uses for scripts (read-only)."""
     from homeassistant.util.yaml import load_yaml
 
     try:
@@ -144,6 +156,25 @@ def _read_script_config(hass: HomeAssistant, object_id: str) -> dict[str, Any] |
     return result
 
 
+def _hacls_entry(hass: HomeAssistant) -> ConfigEntry | None:
+    entries = hass.config_entries.async_entries(DOMAIN)
+    return entries[0] if entries else None
+
+
+def _schedule_service(hass: HomeAssistant) -> ScheduleService | None:
+    service = (hass.data.get(DOMAIN) or {}).get(DATA_SCHEDULE)
+    return service if isinstance(service, ScheduleService) else None
+
+
+def _analyze_lock(hass: HomeAssistant) -> asyncio.Lock:
+    domain_data = hass.data.setdefault(DOMAIN, {})
+    lock = domain_data.get(DATA_ANALYZE_LOCK)
+    if not isinstance(lock, asyncio.Lock):
+        lock = asyncio.Lock()
+        domain_data[DATA_ANALYZE_LOCK] = lock
+    return lock
+
+
 class HaclsHealthView(HomeAssistantView):
     """Report that the integration is loaded."""
 
@@ -153,8 +184,6 @@ class HaclsHealthView(HomeAssistantView):
     async def get(self, request: web.Request) -> web.Response:  # noqa: N802
         """Return a small health payload."""
         hass: HomeAssistant = request.app["hass"]
-        from .const import DOMAIN
-
         return self.json(
             {
                 "ok": True,
@@ -216,20 +245,70 @@ class HaclsScriptConfigView(HomeAssistantView):
 
 
 class HaclsConfigView(HomeAssistantView):
-    """Return the installation defaults bundled with the integration."""
+    """Merged settings.json + config entry options."""
 
     url = "/api/hacls/config"
     name = "hacls:config"
+    requires_auth = True
 
     async def get(self, request: web.Request) -> web.Response:  # noqa: N802
-        """Return the bundled installation settings, or an empty object."""
-        path = Path(__file__).parent / "installation.example.json"
+        hass: HomeAssistant = request.app["hass"]
+        settings = await async_load_settings(hass)
+        entry = _hacls_entry(hass)
+        return self.json(merged_config(settings, entry))
+
+    async def put(self, request: web.Request) -> web.Response:  # noqa: N802
+        hass: HomeAssistant = request.app["hass"]
         try:
-            data = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, ValueError) as err:
-            _LOGGER.warning("HACLS installation defaults could not be read: %s", err)
-            return self.json({})
-        return self.json(data if isinstance(data, dict) else {})
+            body = await request.json()
+        except Exception as err:
+            raise web.HTTPBadRequest(text="Expected a JSON object") from err
+        if not isinstance(body, dict):
+            raise web.HTTPBadRequest(text="Expected a JSON object")
+
+        entry = _hacls_entry(hass)
+        if entry is None:
+            raise web.HTTPServiceUnavailable(text="HACLS is not configured")
+
+        merged_entry = {**(entry.data or {}), **(entry.options or {})}
+        access_mode = body.get(CONF_ACCESS_MODE) or merged_entry.get(CONF_ACCESS_MODE) or "lan"
+        if not isinstance(access_mode, str):
+            access_mode = "lan"
+
+        existing = await async_load_settings(hass)
+        try:
+            settings = validate_and_build_settings(
+                body, access_mode=access_mode, existing=existing
+            )
+        except SettingsError as err:
+            raise web.HTTPBadRequest(text=str(err)) from err
+
+        await async_save_settings(hass, settings)
+
+        # Sync light startup offset into now-playing.
+        np = (hass.data.get(DOMAIN) or {}).get(DATA_NOWPLAYING)
+        offset = settings.get("lightStartupOffsetSeconds")
+        if np is not None and isinstance(offset, (int, float)):
+            np.light_startup_offset = float(offset)
+
+        option_updates = entry_options_from_body(body, current=merged_entry)
+        if option_updates is not None:
+            # Validate topic / access lightly (full cleaners live in config_flow).
+            topic = option_updates.get(CONF_MQTT_TOPIC)
+            if isinstance(topic, str) and ("+" in topic or "#" in topic or not topic.strip()):
+                raise web.HTTPBadRequest(text="Invalid mqtt_play_topic")
+            mode = option_updates.get(CONF_ACCESS_MODE)
+            if mode == ACCESS_TUNNEL and settings.get("audioServing") == "public_ok":
+                raise web.HTTPBadRequest(
+                    text="audioServing=public_ok is not allowed with cloudflare_tunnel"
+                )
+            hass.config_entries.async_update_entry(entry, options=option_updates)
+
+        schedule = _schedule_service(hass)
+        if schedule is not None:
+            await schedule.async_reload_settings()
+
+        return self.json(merged_config(settings, entry))
 
 
 class HaclsNowPlayingView(HomeAssistantView):
@@ -242,7 +321,23 @@ class HaclsNowPlayingView(HomeAssistantView):
     async def get(self, request: web.Request) -> web.Response:  # noqa: N802
         """Return Docker-compatible camelCase now-playing JSON, including currentPosition."""
         hass: HomeAssistant = request.app["hass"]
-        from .const import DATA_NOWPLAYING, DOMAIN
+        from .nowplaying import NowPlayingService
+
+        service = (hass.data.get(DOMAIN) or {}).get(DATA_NOWPLAYING)
+        if not isinstance(service, NowPlayingService):
+            raise web.HTTPServiceUnavailable(text="HACLS now-playing is not ready")
+        return self.json(service.build_state(include_position=True))
+
+
+class HaclsPublicNowPlayingView(HomeAssistantView):
+    """Public camelCase now-playing (no auth)."""
+
+    url = "/api/hacls/public/nowplaying"
+    name = "hacls:public_nowplaying"
+    requires_auth = False
+
+    async def get(self, request: web.Request) -> web.Response:  # noqa: N802
+        hass: HomeAssistant = request.app["hass"]
         from .nowplaying import NowPlayingService
 
         service = (hass.data.get(DOMAIN) or {}).get(DATA_NOWPLAYING)
@@ -262,7 +357,7 @@ async def _read_upload_part(part: Any, *, budget: int) -> bytes:
         total += len(chunk)
         if total > budget:
             raise web.HTTPRequestEntityTooLarge(
-                text=f"File size exceeds maximum of {MAX_FILE_BYTES // (1024 * 1024)}MB"
+                text=f"File size exceeds maximum of {budget // (1024 * 1024)}MB"
             )
         chunks.append(chunk)
     return b"".join(chunks)
@@ -280,42 +375,328 @@ class HaclsAnalyzeView(HomeAssistantView):
         from .audio_analyze import AnalyzeError, analyze_audio_bytes
 
         hass: HomeAssistant = request.app["hass"]
-        try:
-            reader = await request.multipart()
-        except Exception as err:
-            raise web.HTTPBadRequest(text="Expected a multipart upload with field 'file'.") from err
+        lock = _analyze_lock(hass)
+        if lock.locked():
+            raise web.HTTPTooManyRequests(text="Song analysis is already running. Try again shortly.")
 
-        data: bytes | None = None
-        filename = "upload.bin"
-        while True:
-            part = await reader.next()
-            if part is None:
+        async with lock:
+            try:
+                reader = await request.multipart()
+            except Exception as err:
+                raise web.HTTPBadRequest(
+                    text="Expected a multipart upload with field 'file'."
+                ) from err
+
+            data: bytes | None = None
+            filename = "upload.bin"
+            while True:
+                part = await reader.next()
+                if part is None:
+                    break
+                if part.name != "file":
+                    await _read_upload_part(part, budget=MAX_FILE_BYTES)
+                    continue
+                filename = Path(part.filename or filename).name or filename
+                data = await _read_upload_part(part, budget=MAX_FILE_BYTES)
                 break
-            if part.name != "file":
-                # Drain unexpected parts under the same budget so a junk field cannot OOM us.
-                await _read_upload_part(part, budget=MAX_FILE_BYTES)
-                continue
-            filename = Path(part.filename or filename).name or filename
-            data = await _read_upload_part(part, budget=MAX_FILE_BYTES)
-            break
 
-        if data is None:
-            raise web.HTTPBadRequest(text="Missing multipart field 'file'.")
+            if data is None:
+                raise web.HTTPBadRequest(text="Missing multipart field 'file'.")
+
+            try:
+                result = await asyncio.wait_for(
+                    hass.async_add_executor_job(analyze_audio_bytes, data, filename),
+                    timeout=float(MAX_DURATION_SECONDS),
+                )
+            except TimeoutError as err:
+                raise web.HTTPRequestTimeout(text="Song analysis timed out.") from err
+            except AnalyzeError as err:
+                raise web.HTTPBadRequest(text=str(err)) from err
+            except Exception as err:  # noqa: BLE001 — surface unexpected failures cleanly
+                _LOGGER.exception("HACLS analyze failed for %s", filename)
+                raise web.HTTPInternalServerError(text="Song analysis failed.") from err
+
+            return self.json(result)
+
+
+class HaclsLibraryView(HomeAssistantView):
+    """List library index."""
+
+    url = "/api/hacls/library"
+    name = "hacls:library"
+    requires_auth = True
+
+    async def get(self, request: web.Request) -> web.Response:  # noqa: N802
+        hass: HomeAssistant = request.app["hass"]
+        return self.json(await async_list_library(hass))
+
+
+class HaclsLibraryShowView(HomeAssistantView):
+    """GET/PUT/DELETE one SavedShow."""
+
+    url = "/api/hacls/library/shows/{show_id}"
+    name = "hacls:library_show"
+    requires_auth = True
+
+    async def get(self, request: web.Request, show_id: str) -> web.Response:  # noqa: N802
+        hass: HomeAssistant = request.app["hass"]
+        try:
+            show = await async_get_show(hass, show_id)
+        except LibraryError as err:
+            raise web.HTTPBadRequest(text=str(err)) from err
+        if show is None:
+            raise web.HTTPNotFound(text=f"Show '{show_id}' not found")
+        return self.json(show)
+
+    async def put(self, request: web.Request, show_id: str) -> web.Response:  # noqa: N802
+        hass: HomeAssistant = request.app["hass"]
+        try:
+            body = await request.json()
+        except Exception as err:
+            raise web.HTTPBadRequest(text="Expected a JSON SavedShow object") from err
+        try:
+            row = await async_put_show(hass, show_id, body)
+        except LibraryError as err:
+            raise web.HTTPBadRequest(text=str(err)) from err
+        # Reload mappings after optional upsert.
+        np = (hass.data.get(DOMAIN) or {}).get(DATA_NOWPLAYING)
+        if np is not None:
+            await np.async_load_mappings()
+        return self.json(row)
+
+    async def delete(self, request: web.Request, show_id: str) -> web.Response:  # noqa: N802
+        hass: HomeAssistant = request.app["hass"]
+        delete_audio = request.query.get("deleteAudio") in ("1", "true", "yes")
+        try:
+            existed = await async_delete_show(hass, show_id, delete_audio=delete_audio)
+        except LibraryError as err:
+            raise web.HTTPBadRequest(text=str(err)) from err
+        if not existed:
+            raise web.HTTPNotFound(text=f"Show '{show_id}' not found")
+        return self.json({"ok": True, "deleted": show_id, "deleteAudio": delete_audio})
+
+
+class HaclsLibraryAudioView(HomeAssistantView):
+    """Authenticated audio upload/download for designer preview."""
+
+    url = "/api/hacls/library/audio/{filename}"
+    name = "hacls:library_audio"
+    requires_auth = True
+
+    async def get(self, request: web.Request, filename: str) -> web.StreamResponse:  # noqa: N802
+        hass: HomeAssistant = request.app["hass"]
+        try:
+            path = await async_get_audio_path(hass, filename)
+        except LibraryError as err:
+            raise web.HTTPBadRequest(text=str(err)) from err
+        if path is None:
+            raise web.HTTPNotFound(text=f"Audio '{filename}' not found")
+        return web.FileResponse(path)
+
+    async def put(self, request: web.Request, filename: str) -> web.Response:  # noqa: N802
+        hass: HomeAssistant = request.app["hass"]
+        content_type = (request.content_type or "").lower()
+        data: bytes | None = None
+        upload_name = filename
+
+        if "multipart/" in content_type:
+            try:
+                reader = await request.multipart()
+            except Exception as err:
+                raise web.HTTPBadRequest(text="Invalid multipart body") from err
+            while True:
+                part = await reader.next()
+                if part is None:
+                    break
+                if part.name not in ("file", "audio", None):
+                    await _read_upload_part(part, budget=MAX_AUDIO_BYTES)
+                    continue
+                if part.filename:
+                    upload_name = Path(part.filename).name or upload_name
+                data = await _read_upload_part(part, budget=MAX_AUDIO_BYTES)
+                break
+        else:
+            # Raw body
+            chunks: list[bytes] = []
+            total = 0
+            while True:
+                chunk = await request.content.read(_UPLOAD_CHUNK)
+                if not chunk:
+                    break
+                total += len(chunk)
+                if total > MAX_AUDIO_BYTES:
+                    raise web.HTTPRequestEntityTooLarge(
+                        text=f"Audio exceeds maximum of {MAX_AUDIO_BYTES // (1024 * 1024)}MB"
+                    )
+                chunks.append(chunk)
+            data = b"".join(chunks)
+
+        if not data:
+            raise web.HTTPBadRequest(text="Empty audio body")
+
+        # Prefer path filename when valid; multipart may supply a better name.
+        name = filename if filename and filename != "{filename}" else upload_name
+        if not name or name == "{filename}":
+            name = upload_name
+        try:
+            saved = await async_put_audio(hass, name, data)
+        except LibraryError as err:
+            if "exceeds maximum" in str(err):
+                raise web.HTTPRequestEntityTooLarge(text=str(err)) from err
+            raise web.HTTPBadRequest(text=str(err)) from err
+        return self.json({"ok": True, "filename": saved, "bytes": len(data)})
+
+
+class HaclsPublicAudioView(HomeAssistantView):
+    """Public audio stream gated by audioServing policy."""
+
+    url = "/api/hacls/public/audio/{filename}"
+    name = "hacls:public_audio"
+    requires_auth = False
+
+    async def get(self, request: web.Request, filename: str) -> web.StreamResponse:  # noqa: N802
+        hass: HomeAssistant = request.app["hass"]
+        settings = await async_load_settings(hass)
+        mode = settings_audio_serving(settings)
+        allowed, reason = audio_allowed(mode, request)
+        if not allowed:
+            if mode == "off":
+                raise web.HTTPForbidden(text=reason)
+            raise web.HTTPForbidden(text=reason)
 
         try:
-            result = await asyncio.wait_for(
-                hass.async_add_executor_job(analyze_audio_bytes, data, filename),
-                timeout=float(MAX_DURATION_SECONDS),
-            )
-        except TimeoutError as err:
-            raise web.HTTPRequestTimeout(text="Song analysis timed out.") from err
-        except AnalyzeError as err:
+            path = await async_get_audio_path(hass, filename)
+        except LibraryError as err:
             raise web.HTTPBadRequest(text=str(err)) from err
-        except Exception as err:  # noqa: BLE001 — surface unexpected failures cleanly
-            _LOGGER.exception("HACLS analyze failed for %s", filename)
-            raise web.HTTPInternalServerError(text="Song analysis failed.") from err
+        if path is None:
+            raise web.HTTPNotFound(text=f"Audio '{filename}' not found")
+        # aiohttp FileResponse supports Range / Accept-Ranges.
+        return web.FileResponse(path)
 
+
+class HaclsMappingsView(HomeAssistantView):
+    """Read/write song-mappings.json."""
+
+    url = "/api/hacls/mappings"
+    name = "hacls:mappings"
+    requires_auth = True
+
+    async def get(self, request: web.Request) -> web.Response:  # noqa: N802
+        hass: HomeAssistant = request.app["hass"]
+        return self.json(await async_get_mappings(hass))
+
+    async def put(self, request: web.Request) -> web.Response:  # noqa: N802
+        hass: HomeAssistant = request.app["hass"]
+        try:
+            body = await request.json()
+        except Exception as err:
+            raise web.HTTPBadRequest(text="Expected a JSON array") from err
+        try:
+            rows = await async_put_mappings(hass, body)
+        except LibraryError as err:
+            raise web.HTTPBadRequest(text=str(err)) from err
+        np = (hass.data.get(DOMAIN) or {}).get(DATA_NOWPLAYING)
+        if np is not None:
+            await np.async_load_mappings()
+        return self.json(rows)
+
+
+class HaclsScheduleView(HomeAssistantView):
+    """GET/PUT schedule.json."""
+
+    url = "/api/hacls/schedule"
+    name = "hacls:schedule"
+    requires_auth = True
+
+    async def get(self, request: web.Request) -> web.Response:  # noqa: N802
+        hass: HomeAssistant = request.app["hass"]
+        service = _schedule_service(hass)
+        if service is None:
+            raise web.HTTPServiceUnavailable(text="HACLS schedule is not ready")
+        data = service.get_schedule()
+        snap = service.snapshot()
+        return self.json(
+            {
+                **data,
+                "status": {
+                    "state": snap.state,
+                    "window_active": snap.window_active,
+                    "current_show_id": snap.current_show_id,
+                    "next_show_id": snap.next_show_id,
+                    "playlist_index": snap.playlist_index,
+                    "ends_at": snap.ends_at,
+                },
+            }
+        )
+
+    async def put(self, request: web.Request) -> web.Response:  # noqa: N802
+        hass: HomeAssistant = request.app["hass"]
+        service = _schedule_service(hass)
+        if service is None:
+            raise web.HTTPServiceUnavailable(text="HACLS schedule is not ready")
+        try:
+            body = await request.json()
+        except Exception as err:
+            raise web.HTTPBadRequest(text="Expected a JSON object") from err
+        try:
+            normalized = validate_schedule_body(body)
+        except ScheduleError as err:
+            raise web.HTTPBadRequest(text=str(err)) from err
+        saved = await service.async_save_schedule(normalized)
+        return self.json(saved)
+
+
+class HaclsScheduleStartView(HomeAssistantView):
+    """POST start schedule loop."""
+
+    url = "/api/hacls/schedule/start"
+    name = "hacls:schedule_start"
+    requires_auth = True
+
+    async def post(self, request: web.Request) -> web.Response:  # noqa: N802
+        hass: HomeAssistant = request.app["hass"]
+        service = _schedule_service(hass)
+        if service is None:
+            raise web.HTTPServiceUnavailable(text="HACLS schedule is not ready")
+        force = False
+        if request.can_read_body:
+            try:
+                body = await request.json()
+                if isinstance(body, dict):
+                    force = bool(body.get("force"))
+            except Exception:  # noqa: BLE001
+                force = request.query.get("force") in ("1", "true", "yes")
+        else:
+            force = request.query.get("force") in ("1", "true", "yes")
+        result = await service.async_start(force=force)
         return self.json(result)
+
+
+class HaclsScheduleStopView(HomeAssistantView):
+    """POST stop schedule loop."""
+
+    url = "/api/hacls/schedule/stop"
+    name = "hacls:schedule_stop"
+    requires_auth = True
+
+    async def post(self, request: web.Request) -> web.Response:  # noqa: N802
+        hass: HomeAssistant = request.app["hass"]
+        service = _schedule_service(hass)
+        if service is None:
+            raise web.HTTPServiceUnavailable(text="HACLS schedule is not ready")
+        return self.json(await service.async_stop())
+
+
+class HaclsPacksView(HomeAssistantView):
+    """List bundled house packs."""
+
+    url = "/api/hacls/packs"
+    name = "hacls:packs"
+    requires_auth = True
+
+    async def get(self, request: web.Request) -> web.Response:  # noqa: N802
+        hass: HomeAssistant = request.app["hass"]
+        return self.json({"packs": await async_list_packs(hass)})
 
 
 def async_register_views(hass: HomeAssistant) -> None:
@@ -327,6 +708,16 @@ def async_register_views(hass: HomeAssistant) -> None:
         HaclsScriptConfigView,
         HaclsConfigView,
         HaclsNowPlayingView,
+        HaclsPublicNowPlayingView,
         HaclsAnalyzeView,
+        HaclsLibraryView,
+        HaclsLibraryShowView,
+        HaclsLibraryAudioView,
+        HaclsPublicAudioView,
+        HaclsMappingsView,
+        HaclsScheduleView,
+        HaclsScheduleStartView,
+        HaclsScheduleStopView,
+        HaclsPacksView,
     ):
         hass.http.register_view(view)

@@ -17,6 +17,13 @@ out = root / "dist" / "hacls.zip"
 if not (src / "www" / "designer" / "index.html").is_file():
     sys.exit("Designer build missing: run the frontend build first (HACLS_BUILD=1 yarn build).")
 
+if not (src / "www" / "public" / "index.html").is_file():
+    sys.exit("Public SPA build missing: run yarn build:public in frontend/ after the Designer build.")
+
+packs_dir = src / "www" / "packs"
+if not packs_dir.is_dir() or not any(packs_dir.glob("*/pack.json")):
+    sys.exit("House packs missing: expected custom_components/hacls/www/packs/*/pack.json")
+
 out.parent.mkdir(exist_ok=True)
 out.unlink(missing_ok=True)
 with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as zf:

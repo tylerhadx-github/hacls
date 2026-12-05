@@ -10,6 +10,8 @@ try {
     $env:HACLS_BUILD = '1'
     yarn build
     if ($LASTEXITCODE -ne 0) { throw 'yarn build failed' }
+    yarn build:public
+    if ($LASTEXITCODE -ne 0) { throw 'public SPA build failed' }
 } finally {
     Remove-Item Env:\HACLS_BUILD -ErrorAction SilentlyContinue
     Pop-Location

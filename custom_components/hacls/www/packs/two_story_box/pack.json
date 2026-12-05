@@ -1,0 +1,10 @@
+{
+  "id": "two_story_box",
+  "name": "Two-story box",
+  "version": 1,
+  "meshProfile": "two_story_box",
+  "garageSideDefault": "right",
+  "dimensions": {},
+  "anchors": [],
+  "cameraPresets": []
+}

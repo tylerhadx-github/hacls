@@ -47,7 +47,7 @@ HACLS turns a song and a few lights into a timed, music-synced light show. Place
 
 | | |
 | --- | --- |
-| **Sidebar panel** | A HACLS entry in the Home Assistant sidebar (administrators only) with **Designer** and **Live House** tabs. Live House mirrors your lights on the 3D house over your HA login — no LAN iframe. |
+| **Sidebar panel** | A HACLS entry in the Home Assistant sidebar (administrators only) with **Designer**, **Live House**, **Library**, **Schedule**, and **Settings** tabs. Live House mirrors your lights on the 3D house over your HA login — no LAN iframe. |
 | **3D house** | A Three.js house at night with fixtures you click to place and assign: sconces, lamp post, bushes, trees, gutter strips. Try the [live demo](https://tylerhadx-github.github.io/hacls/) (static Pages preview with a short royalty-free clip — no Home Assistant required). |
 | **Song analysis** | Upload a song in the panel; authenticated `POST /api/hacls/analyze` runs spectral-flux analysis on the HA host (ffmpeg + numpy). |
 | **Make my show** | The Director chooses colors, a lead effect and how busy the lights are for the song and your lights. It runs in your browser. |
@@ -95,6 +95,18 @@ Open <http://localhost:8123>, create a test user, and add the integration. Remov
 1. Open **HACLS** in the sidebar.
 2. In **Configure Lights**, **Import from HA** to bring in your lights, and place them on the house. The Designer talks to Home Assistant with the login you are already signed in with, so there is nothing to paste. (Running the Designer outside Home Assistant with Docker still asks for a long-lived access token.)
 3. Load a saved show or a Home Assistant script, edit the timeline, and export.
+
+### Lovelace 3D preview (iframe)
+
+No custom card is required. Add a Webpage card that points at the chromeless preview:
+
+```yaml
+type: iframe
+url: /hacls_static/designer/index.html?view=preview3d
+aspect_ratio: 100%
+```
+
+See [docs/lovelace/preview3d-iframe.md](docs/lovelace/preview3d-iframe.md) for notes.
 
 ## Public page (the URL visitors open)
 

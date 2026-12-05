@@ -111,8 +111,13 @@ export interface HouseAdjustment {
   stripPoints3d?: Vec3[];
 }
 
+/** Procedural house mesh style selected by a bundled house pack. */
+export type MeshProfileId = 'split_level' | 'ranch' | 'two_story_box';
+
 export interface HouseScene3DOptions {
   garageSide: GarageSide;
+  /** Procedural mesh builder; defaults to the original split-level house. */
+  meshProfile?: MeshProfileId;
   pickEnabled?: boolean;
   onPick?: (pick: HousePick) => void;
   onHover?: (hover: HouseHover | null) => void;
@@ -1483,7 +1488,7 @@ const hipRoofGeometry = (
   return geometry;
 };
 
-const buildHouse = (glow: THREE.Texture): THREE.Group => {
+const buildSplitLevelHouse = (glow: THREE.Texture): THREE.Group => {
   const house = new THREE.Group();
   const rand = mulberry32(42);
   const D = HOUSE_DIMENSIONS;
@@ -1809,6 +1814,162 @@ const buildHouse = (glow: THREE.Texture): THREE.Group => {
   return house;
 };
 
+/** Simplified single-story ranch with an attached 1-car garage (thin v1 pack profile). */
+const buildRanchHouse = (glow: THREE.Texture): THREE.Group => {
+  const house = new THREE.Group();
+  const brick = new THREE.MeshStandardMaterial({ color: 0xb8a090, roughness: 0.92 });
+  const siding = new THREE.MeshStandardMaterial({ color: 0xd4cfc4, roughness: 0.88 });
+  const roofMat = new THREE.MeshStandardMaterial({ color: 0x3a3f48, roughness: 0.92 });
+  const trim = new THREE.MeshStandardMaterial({ color: 0x24272c, roughness: 0.7 });
+  const concrete = new THREE.MeshStandardMaterial({ color: 0x9c998f, roughness: 0.95 });
+  const garageDoorMat = new THREE.MeshStandardMaterial({ color: 0x2a2d33, roughness: 0.6, metalness: 0.15 });
+  const dimGlass = new THREE.MeshStandardMaterial({
+    color: 0x0f1626,
+    emissive: 0x16233f,
+    emissiveIntensity: 0.6,
+    roughness: 0.2,
+  });
+
+  const box = (
+    w: number,
+    h: number,
+    d: number,
+    x: number,
+    y: number,
+    z: number,
+    material: THREE.Material,
+    cast = true,
+    receive = true
+  ): THREE.Mesh => {
+    const mesh = shadow(new THREE.Mesh(worldUvBox(w, h, d), material), cast, receive);
+    mesh.position.set(x, y, z);
+    house.add(mesh);
+    return mesh;
+  };
+
+  // Living wing (left) + garage (right), single story
+  box(10, 2.7, 8, -3, 1.35, -2.5, siding);
+  box(5.5, 2.7, 7, 5.5, 1.35, -2.2, brick);
+  // Low gable roofs
+  box(11.2, 0.18, 9.2, -3, 2.85, -2.5, roofMat);
+  box(6.2, 0.18, 8.2, 5.5, 2.85, -2.2, roofMat);
+  // Entry
+  box(1.0, 2.1, 0.08, -0.5, 1.15, 1.55, trim);
+  box(1.4, 0.12, 1.2, -0.5, 0.06, 2.0, concrete, false, true);
+  // Windows
+  for (const x of [-6.5, -4.2, -1.8]) {
+    box(1.1, 1.0, 0.05, x, 1.5, 1.52, dimGlass, false, false);
+  }
+  // Garage door
+  box(3.2, 2.15, 0.06, 5.5, 1.1, 1.35, garageDoorMat);
+  box(3.5, 0.12, 0.08, 5.5, 2.25, 1.38, trim);
+  // Driveway strip
+  box(4.2, 0.06, 12, 5.5, 0.03, 7, concrete, false, true);
+  // Sidewalk / street cue
+  box(40, 0.05, 1.0, 0, 0.025, 12, concrete, false, true);
+  box(40, 0.04, 10, 0, 0.02, 18, new THREE.MeshStandardMaterial({ color: 0x1c1f24, roughness: 0.95 }), false, true);
+
+  const lampGlow = new THREE.Sprite(
+    new THREE.SpriteMaterial({
+      map: glow,
+      color: 0xffc47a,
+      transparent: true,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      fog: false,
+      opacity: 0.75,
+    })
+  );
+  lampGlow.scale.setScalar(4);
+  lampGlow.position.set(-12, 5.5, 10);
+  house.add(lampGlow);
+
+  return house;
+};
+
+/** Simplified two-story rectangular house without a split-level cantilever (thin v1 pack profile). */
+const buildTwoStoryBoxHouse = (glow: THREE.Texture): THREE.Group => {
+  const house = new THREE.Group();
+  const brick = new THREE.MeshStandardMaterial({ color: 0xa89888, roughness: 0.94 });
+  const siding = new THREE.MeshStandardMaterial({ color: 0xcfc8ba, roughness: 0.86 });
+  const roofMat = new THREE.MeshStandardMaterial({ color: 0x2b2f36, roughness: 0.92 });
+  const trim = new THREE.MeshStandardMaterial({ color: 0x24272c, roughness: 0.7 });
+  const concrete = new THREE.MeshStandardMaterial({ color: 0x9c998f, roughness: 0.95 });
+  const garageDoorMat = new THREE.MeshStandardMaterial({ color: 0x2a2d33, roughness: 0.6, metalness: 0.15 });
+  const dimGlass = new THREE.MeshStandardMaterial({
+    color: 0x0f1626,
+    emissive: 0x16233f,
+    emissiveIntensity: 0.55,
+    roughness: 0.2,
+  });
+
+  const box = (
+    w: number,
+    h: number,
+    d: number,
+    x: number,
+    y: number,
+    z: number,
+    material: THREE.Material,
+    cast = true,
+    receive = true
+  ): THREE.Mesh => {
+    const mesh = shadow(new THREE.Mesh(worldUvBox(w, h, d), material), cast, receive);
+    mesh.position.set(x, y, z);
+    house.add(mesh);
+    return mesh;
+  };
+
+  // Two-story main box
+  box(9, 2.6, 8, -1.5, 1.3, -2.5, brick);
+  box(9, 2.5, 8, -1.5, 3.85, -2.5, siding);
+  // Hip-ish roof slab
+  box(10.2, 0.2, 9.2, -1.5, 5.2, -2.5, roofMat);
+  // Attached 2-car garage wing
+  box(7, 2.8, 7, 6.5, 1.4, -2.0, brick);
+  box(7.8, 0.18, 8, 6.5, 2.95, -2.0, roofMat);
+  box(5.5, 2.15, 0.06, 6.5, 1.1, 1.55, garageDoorMat);
+  // Entry + windows
+  box(1.0, 2.15, 0.08, -3.5, 1.15, 1.55, trim);
+  box(1.5, 0.12, 1.4, -3.5, 0.06, 2.1, concrete, false, true);
+  for (const [x, y] of [
+    [-5, 1.5],
+    [-2, 1.5],
+    [0.5, 1.5],
+    [-5, 3.9],
+    [-2, 3.9],
+    [0.5, 3.9],
+  ] as Array<[number, number]>) {
+    box(1.0, 1.05, 0.05, x, y, 1.52, dimGlass, false, false);
+  }
+  box(5, 0.06, 12, 6.5, 0.03, 7.5, concrete, false, true);
+  box(36, 0.05, 1.0, 0, 0.025, 12.5, concrete, false, true);
+  box(36, 0.04, 10, 0, 0.02, 18.5, new THREE.MeshStandardMaterial({ color: 0x1c1f24, roughness: 0.95 }), false, true);
+
+  const lampGlow = new THREE.Sprite(
+    new THREE.SpriteMaterial({
+      map: glow,
+      color: 0xffc47a,
+      transparent: true,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      fog: false,
+      opacity: 0.75,
+    })
+  );
+  lampGlow.scale.setScalar(4.5);
+  lampGlow.position.set(-14, 6, 11);
+  house.add(lampGlow);
+
+  return house;
+};
+
+const buildHouse = (glow: THREE.Texture, profile: MeshProfileId = 'split_level'): THREE.Group => {
+  if (profile === 'ranch') return buildRanchHouse(glow);
+  if (profile === 'two_story_box') return buildTwoStoryBoxHouse(glow);
+  return buildSplitLevelHouse(glow);
+};
+
 // ---------------------------------------------------------------------------
 // Scene controller
 // ---------------------------------------------------------------------------
@@ -1849,6 +2010,7 @@ export class HouseScene3D {
   private flakes: THREE.Points | null = null;
   private flakeSpeeds = new Float32Array(0);
   private garageSide: GarageSide;
+  private meshProfile: MeshProfileId;
   private states: Light3dStates = {};
   private selectedLightId: string | null = null;
   private cameraAnimation: CameraAnimation | null = null;
@@ -1883,6 +2045,7 @@ export class HouseScene3D {
     this.container = container;
     this.options = options;
     this.garageSide = options.garageSide;
+    this.meshProfile = options.meshProfile ?? 'split_level';
     this.pickEnabled = options.pickEnabled ?? false;
 
     this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false, powerPreference: 'high-performance' });
@@ -1920,7 +2083,7 @@ export class HouseScene3D {
     this.controls.maxPolarAngle = Math.PI / 2 - 0.02;
 
     this.buildEnvironment();
-    this.houseGroup = buildHouse(this.glow);
+    this.houseGroup = buildHouse(this.glow, this.meshProfile);
     this.layout.add(this.houseGroup, this.fixtureGroup, this.waypointGroup);
     this.scene.add(this.layout, this.editProxy);
     this.buildAnchorFixtures();
@@ -2068,8 +2231,25 @@ export class HouseScene3D {
     return this.garageSide;
   }
 
+  getMeshProfile(): MeshProfileId {
+    return this.meshProfile;
+  }
+
   hasCustomModel(): boolean {
     return this.customRoot !== null;
+  }
+
+  /** Swap the procedural house mesh when the selected house pack changes. */
+  setMeshProfile(profile: MeshProfileId): void {
+    if (profile === this.meshProfile || this.disposed) return;
+    this.meshProfile = profile;
+    if (this.customRoot) return; // keep custom GLTF until cleared
+    this.layout.remove(this.houseGroup);
+    disposeObject3D(this.houseGroup, this.sharedResources);
+    this.houseGroup = buildHouse(this.glow, profile);
+    this.layout.add(this.houseGroup);
+    this.layout.add(this.fixtureGroup, this.waypointGroup);
+    this.applyGarageSide();
   }
 
   setGarageSide(side: GarageSide): void {

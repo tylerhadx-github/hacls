@@ -214,8 +214,10 @@ import {
   type HouseAdjustment,
   type HouseEditSelection,
   type HousePick,
+  type MeshProfileId,
   type Vec3
 } from '../services/houseModel3d';
+import { currentMeshProfile, housePackState } from '../services/housePackService';
 
 type LightStateInput = Record<
   string,
@@ -314,11 +316,20 @@ const onStorage = (event: StorageEvent) => {
   if (event.key === ANCHOR_OVERRIDES_KEY || event.key === USER_ASSETS_KEY || event.key === null) scene?.reloadAdjustments();
 };
 
+watch(
+  () => housePackState.packId,
+  () => {
+    const profile: MeshProfileId = currentMeshProfile();
+    scene?.setMeshProfile(profile);
+  }
+);
+
 onMounted(() => {
   if (!viewport.value) return;
   try {
     scene = new HouseScene3D(viewport.value, {
       garageSide: garageSide.value,
+      meshProfile: currentMeshProfile(),
       pickEnabled: props.mode === 'edit',
       onPick: handlePick,
       onHover: info => {

@@ -53,7 +53,7 @@
       },
       "audio_serving": {
         "title": "Public audio",
-        "description": "Whether visitors can stream show audio from this Home Assistant. Default is off (title and progress only). Cloudflare Tunnel forbids public_ok (free-plan hosting terms); use lan_only or off.",
+        "description": "Whether visitors can stream show audio from this Home Assistant. Default is off (title and progress only). Cloudflare Tunnel requires off (free-plan hosting terms).",
         "data": {
           "audio_serving": "Audio serving"
         },
@@ -67,7 +67,7 @@
       "invalid_url": "Enter a URL starting with http:// or https://",
       "invalid_topic": "Enter a topic such as christmas/lights/play, without + or #",
       "invalid_time": "Enter a time such as 22:00:00",
-      "invalid_audio_serving": "Choose off, lan_only, or public_ok (public_ok is not allowed with Cloudflare Tunnel)"
+      "invalid_audio_serving": "Choose off, lan_only, or public_ok (Cloudflare Tunnel requires off)"
     },
     "abort": {
       "already_configured": "HACLS is already set up."

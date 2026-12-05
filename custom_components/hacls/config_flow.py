@@ -7,6 +7,7 @@ schedule defaults → audioServing. Defaults are written into config/hacls/setti
 from __future__ import annotations
 
 import copy
+import logging
 import re
 from typing import Any
 from urllib.parse import urlsplit
@@ -378,8 +379,9 @@ class HaclsOptionsFlow(_MqttCheck, OptionsFlow):
                 settings = copy.deepcopy(settings)
                 settings["audioServing"] = coerced
                 await async_save_settings(self.hass, settings)
-        except Exception:  # noqa: BLE001 — options must still save if settings I/O fails
-            pass
+        except Exception as err:  # noqa: BLE001 — options must still save if settings I/O fails
+            _LOGGER = __import__("logging").getLogger(__name__)
+            _LOGGER.warning("HACLS could not coerce audioServing after options change: %s", err)
         return self.async_create_entry(title="", data=data)
 
     async def async_step_init(

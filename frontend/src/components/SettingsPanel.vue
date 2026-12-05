@@ -45,8 +45,8 @@
             <option value="public_ok">Public OK</option>
           </select>
         </label>
-        <p v-if="form.access_mode === 'cloudflare_tunnel' && form.audioServing === 'public_ok'" class="warn">
-          Cloudflare free-plan tunnels must not serve song audio publicly. Choose Off or LAN only.
+        <p v-if="form.access_mode === 'cloudflare_tunnel' && form.audioServing !== 'off'" class="warn">
+          Cloudflare Tunnel access forces audioServing off (free-plan terms; client IP checks are unreliable behind the tunnel).
         </p>
         <label>
           House pack
@@ -232,10 +232,11 @@ const save = async () => {
     saveStatus.value = { kind: 'success', message: 'House pack saved in this browser.' };
     return;
   }
-  if (form.access_mode === 'cloudflare_tunnel' && form.audioServing === 'public_ok') {
+  if (form.access_mode === 'cloudflare_tunnel' && form.audioServing !== 'off') {
+    form.audioServing = 'off';
     saveStatus.value = {
       kind: 'error',
-      message: 'public_ok audio is not allowed with a Cloudflare Tunnel. Choose off or lan_only.',
+      message: 'With Cloudflare Tunnel, audioServing must be off. It was reset for you.',
     };
     return;
   }

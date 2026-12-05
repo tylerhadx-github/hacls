@@ -10,6 +10,7 @@
  * pasted-token path. Never fall back to a hard-coded address or a stored token here.
  */
 import axios from 'axios';
+import type { AudioAnalysisResult } from '../types/models';
 
 const BASE: string = typeof __HA_SESSION_BASE__ === 'string' ? __HA_SESSION_BASE__ : '';
 
@@ -166,4 +167,34 @@ export const fetchSessionNowPlaying = async (): Promise<SessionNowPlaying> => {
   const { data } = await api.get('/hacls/nowplaying');
   if (!isUsableBody(data)) throw new Error('HACLS returned unexpected now-playing state.');
   return data as SessionNowPlaying;
+};
+
+/**
+ * Analyze a song via the integration (`POST /api/hacls/analyze`). Same camelCase
+ * `AudioAnalysisResult` shape the .NET analyzer returns. Requires session credentials.
+ */
+export const analyzeSessionAudio = async (file: File): Promise<AudioAnalysisResult> => {
+  if (!SESSION_MODE || BASE === '') throw new Error('HACLS session mode is not available in this build.');
+  const formData = new FormData();
+  formData.append('file', file);
+  try {
+    const { data } = await api.post('/hacls/analyze', formData, {
+      // Let the browser set multipart boundary; long songs + FFT can take a while on a Pi-class host.
+      timeout: 300_000,
+    });
+    if (!isUsableBody(data)) throw new Error('HACLS returned unexpected analysis data.');
+    return data as AudioAnalysisResult;
+  } catch (err: unknown) {
+    if (axios.isAxiosError(err)) {
+      const body = err.response?.data;
+      let text = err.message;
+      if (typeof body === 'string' && body.trim()) {
+        text = body.trim();
+      } else if (body && typeof body === 'object' && typeof (body as { message?: unknown }).message === 'string') {
+        text = (body as { message: string }).message;
+      }
+      throw new Error(text || 'Song analysis failed.');
+    }
+    throw err;
+  }
 };

@@ -23,7 +23,7 @@
 
 HACLS turns a song and a few lights into a timed, music-synced light show. Place your lights on a 3D model of your house, let the Director pick colors and effects for the music, preview it, and export it to Home Assistant. It prefers your local network over any vendor cloud, so a show keeps running when the internet does not.
 
-> **Status: 0.4.0, early.** The Home Assistant sidebar panel has **Designer** and **Live House** tabs. Now-playing state (MQTT → sensor + API) lives in the integration; the public visitor page and audio streaming still use the Docker player for now. Read [Current limitations](#current-limitations) before you install.
+> **Status: 0.5.0, early.** The Home Assistant sidebar panel has **Designer** and **Live House** tabs. Song analysis and now-playing state live in the integration; the public visitor page and audio streaming still use the Docker player for now. Read [Current limitations](#current-limitations) before you install.
 
 <p align="center">
   <img src="https://raw.githubusercontent.com/tylerhadx-github/hacls/main/docs/assets/designer-3d-house.png" alt="The HACLS Designer showing the 3D house at night" width="360">
@@ -49,6 +49,7 @@ HACLS turns a song and a few lights into a timed, music-synced light show. Place
 | --- | --- |
 | **Sidebar panel** | A HACLS entry in the Home Assistant sidebar (administrators only) with **Designer** and **Live House** tabs. Live House mirrors your lights on the 3D house over your HA login — no LAN iframe. |
 | **3D house** | A Three.js house at night with fixtures you click to place and assign: sconces, lamp post, bushes, trees, gutter strips. Try the [live demo](https://tylerhadx-github.github.io/hacls/) (static Pages preview with a short royalty-free clip — no Home Assistant required). |
+| **Song analysis** | Upload a song in the panel; authenticated `POST /api/hacls/analyze` runs spectral-flux analysis on the HA host (ffmpeg + numpy). |
 | **Make my show** | The Director chooses colors, a lead effect and how busy the lights are for the song and your lights. It runs in your browser. |
 | **Timeline editor** | Beat-aligned effects you can edit, with a 2D and 3D preview. |
 | **Home Assistant export** | Writes shows as Home Assistant scripts and plays them over MQTT. |
@@ -117,7 +118,7 @@ Two things to know:
 
 Be aware of these before you rely on it:
 
-- **Song analysis runs in the browser** (a TypeScript port of the .NET analyzer). Upload an MP3, WAV, M4A, or AAC in the Designer; no separate analyzer container is required for the HACS panel. FLAC depends on the browser. The .NET analyzer remains available for standalone Docker / parity checks.
+- **Song analysis runs inside the integration** (`POST /api/hacls/analyze`, authenticated). Upload an MP3, WAV, M4A, or FLAC in the Designer; the host needs `ffmpeg` on PATH and installs `numpy` from the integration requirements. No separate analyzer container is required for the HACS panel. The .NET analyzer remains available for standalone Docker / parity checks.
 - **The Designer's HA connection** inside the HACLS panel uses your existing Home Assistant login through same-origin authenticated views, so no token is stored. Running the Designer standalone (Docker, or a dev server) still asks for a pasted long-lived token.
 - **Now-playing state is in the integration.** HACLS listens on the configured MQTT play topic (through Home Assistant's MQTT client) and exposes `sensor.hacls_now_playing` plus authenticated `GET /api/hacls/nowplaying`. Live House uses that in the HACS panel. Map MQTT payloads to titles/durations by copying `song-mappings.example.json` to `config/hacls/song-mappings.json` (reload the integration after edits). Unknown payloads do not start a playing session until mapped. The **public visitor page and audio streaming** still run as the `playlist-player` Docker app until that lands in the package too.
 - **One house style.** The 3D house is a split-level with a 2-car garage. More styles are planned.
@@ -137,8 +138,9 @@ A show should not depend on a vendor cloud. HACLS prefers local control (LIFX LA
 
 - [x] Designer as a Home Assistant sidebar panel, installable with HACS
 - [x] Public page URL recorded in the integration entry (access mode + domain, plus a sensor)
-- [x] Browser-side beat analysis (ships in the Designer; no .NET sidecar for HACS)
+- [x] Browser-side beat analysis bridge (superseded for HACS by in-integration analyze)
 - [x] Now-playing inside the integration (MQTT play topic → sensor + `/api/hacls/nowplaying`)
+- [x] Python song analysis inside the integration (`POST /api/hacls/analyze`)
 - [ ] Public visitor page + audio streaming inside the integration (still Docker for now)
 - [ ] Show schedule / playlist loop managed from HACLS
 - [ ] More house styles and device packs

@@ -1,7 +1,7 @@
 # Work record
 
 Identifier: lyrics-color-words-v1
-Status: IMPLEMENTING
+Status: READY FOR APPROVAL
 Apps: frontend (Designer Step 3)
 
 ## Problem
@@ -19,12 +19,21 @@ Import enhanced LRC or timing JSON → regenerate Scene Choreography → color w
 - [x] Short color-word allowlist → Color cues tagged `colorWord: true`
 - [x] Post-pass after Note Chase on Scene Choreography generate
 - [x] Persist `lyricWords` on saved shows
-- [ ] `yarn build` + `yarn check:lyrics` pass
+- [x] `yarn build` + `yarn check:lyrics` pass
+
+## Test evidence
+
+Command: `yarn check:lyrics`
+Result: ok
+
+Command: `yarn build` (frontend)
+Result: pass
 
 ## Out of scope
 
-Whisper/MFA in HACS, Python analyzer, API-owned word timings (later parent-chat work).
+Whisper/MFA in HACS, Python analyzer, API-owned word timings (next parent-chat work).
 
 ## Final status
 
-IMPLEMENTING
+READY FOR APPROVAL (Designer). Not in a HACS release until packaged.
+

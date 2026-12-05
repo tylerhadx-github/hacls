@@ -13,12 +13,15 @@ the user never pastes a long-lived access token.
 - `/api/hacls/config` returns the validated installation defaults used to generate scripts.
 - `/api/hacls/nowplaying` returns live now-playing state (MQTT play topic), same camelCase shape
   as the Docker playlist player.
+- `/api/hacls/analyze` accepts a multipart audio upload and returns Designer-shaped analysis JSON.
 
-Nothing here opens a network listener. Reads only: writes go through the existing Designer paths.
+Nothing here opens a network listener. Reads are the primary path; analyze is an authenticated POST
+that never writes Home Assistant config.
 """
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 from pathlib import Path
@@ -28,7 +31,12 @@ from aiohttp import web
 from homeassistant.components.http import HomeAssistantView
 from homeassistant.core import HomeAssistant
 
+from .audio_analyze import MAX_DURATION_SECONDS, MAX_FILE_BYTES
+
 _LOGGER = logging.getLogger(__name__)
+
+# Chunk size when reading the multipart upload so we can abort past MAX_FILE_BYTES.
+_UPLOAD_CHUNK = 64 * 1024
 
 # Keep the response modest. A large installation can have thousands of states.
 _MAX_ENTITIES = 5000
@@ -243,6 +251,73 @@ class HaclsNowPlayingView(HomeAssistantView):
         return self.json(service.build_state(include_position=True))
 
 
+async def _read_upload_part(part: Any, *, budget: int) -> bytes:
+    """Read one multipart part, aborting once the byte budget is exceeded."""
+    chunks: list[bytes] = []
+    total = 0
+    while True:
+        chunk = await part.read_chunk(_UPLOAD_CHUNK)
+        if not chunk:
+            break
+        total += len(chunk)
+        if total > budget:
+            raise web.HTTPRequestEntityTooLarge(
+                text=f"File size exceeds maximum of {MAX_FILE_BYTES // (1024 * 1024)}MB"
+            )
+        chunks.append(chunk)
+    return b"".join(chunks)
+
+
+class HaclsAnalyzeView(HomeAssistantView):
+    """Multipart song analysis → Designer AudioAnalysisResult (authenticated)."""
+
+    url = "/api/hacls/analyze"
+    name = "hacls:analyze"
+    requires_auth = True
+
+    async def post(self, request: web.Request) -> web.Response:  # noqa: N802
+        """Accept multipart field `file` and return camelCase analysis JSON."""
+        from .audio_analyze import AnalyzeError, analyze_audio_bytes
+
+        hass: HomeAssistant = request.app["hass"]
+        try:
+            reader = await request.multipart()
+        except Exception as err:
+            raise web.HTTPBadRequest(text="Expected a multipart upload with field 'file'.") from err
+
+        data: bytes | None = None
+        filename = "upload.bin"
+        while True:
+            part = await reader.next()
+            if part is None:
+                break
+            if part.name != "file":
+                # Drain unexpected parts under the same budget so a junk field cannot OOM us.
+                await _read_upload_part(part, budget=MAX_FILE_BYTES)
+                continue
+            filename = Path(part.filename or filename).name or filename
+            data = await _read_upload_part(part, budget=MAX_FILE_BYTES)
+            break
+
+        if data is None:
+            raise web.HTTPBadRequest(text="Missing multipart field 'file'.")
+
+        try:
+            result = await asyncio.wait_for(
+                hass.async_add_executor_job(analyze_audio_bytes, data, filename),
+                timeout=float(MAX_DURATION_SECONDS),
+            )
+        except TimeoutError as err:
+            raise web.HTTPRequestTimeout(text="Song analysis timed out.") from err
+        except AnalyzeError as err:
+            raise web.HTTPBadRequest(text=str(err)) from err
+        except Exception as err:  # noqa: BLE001 — surface unexpected failures cleanly
+            _LOGGER.exception("HACLS analyze failed for %s", filename)
+            raise web.HTTPInternalServerError(text="Song analysis failed.") from err
+
+        return self.json(result)
+
+
 def async_register_views(hass: HomeAssistant) -> None:
     """Register all HACLS views. Called once per Home Assistant run."""
     for view in (
@@ -252,5 +327,6 @@ def async_register_views(hass: HomeAssistant) -> None:
         HaclsScriptConfigView,
         HaclsConfigView,
         HaclsNowPlayingView,
+        HaclsAnalyzeView,
     ):
         hass.http.register_view(view)

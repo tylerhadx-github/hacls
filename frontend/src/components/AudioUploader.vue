@@ -130,8 +130,10 @@ import WaveformViewer from './WaveformViewer.vue';
 import ShowLoaderPanel from './ShowLoaderPanel.vue';
 
 // Explicit extensions: a bare audio/* makes the Windows file dialog slow to open or appear not to open.
-const AUDIO_ACCEPT = '.mp3,.wav,.m4a,.flac,.aac,.ogg,audio/mpeg,audio/wav,audio/mp4,audio/flac,audio/aac,audio/ogg';
-const isAudioFile = (file: File): boolean => file.type.startsWith('audio/') || /\.(mp3|wav|m4a|flac|aac|ogg)$/i.test(file.name);
+// Keep in sync with custom_components/hacls/audio_analyze.ALLOWED_EXTENSIONS (and the .NET analyzer).
+const AUDIO_ACCEPT = '.mp3,.wav,.m4a,.flac,audio/mpeg,audio/wav,audio/mp4,audio/flac';
+const AUDIO_MAX_BYTES = 10 * 1024 * 1024;
+const isAudioFile = (file: File): boolean => /\.(mp3|wav|m4a|flac)$/i.test(file.name);
 
 const emit = defineEmits<{ (e: 'next'): void }>();
 
@@ -173,6 +175,10 @@ const onAttachClick = () => openPicker(attachInput.value);
 
 const selectNewSong = (file: File) => {
   pickerError.value = '';
+  if (file.size > AUDIO_MAX_BYTES) {
+    pickerError.value = `That file is larger than ${AUDIO_MAX_BYTES / (1024 * 1024)}MB. Pick a shorter or smaller song.`;
+    return;
+  }
   showLibraryState.currentShowId = null;
   timelineStore.clearChaseData(); // markers belong to one song
   cacheMessage.value = '';
@@ -245,10 +251,16 @@ const analyzeAudio = async () => {
     if (timelineStore.resetVisualConceptForNewSong()) conceptNote.value = 'Visual concept set back to Off for this new song (it came from the saved show you opened). Choose it again in Step 3 if you want it.';
     timelineStore.setShowSections(null);
     timelineStore.clearHistory();
-  } catch (error: any) {
-    audioStore.setAnalysisError(
-      error.response?.data?.error || 'Failed to analyze audio file'
-    );
+  } catch (error: unknown) {
+    const axiosData =
+      error && typeof error === 'object' && 'response' in error
+        ? (error as { response?: { data?: { error?: string } } }).response?.data?.error
+        : undefined;
+    const message =
+      axiosData ||
+      (error instanceof Error && error.message ? error.message : undefined) ||
+      'Failed to analyze audio file';
+    audioStore.setAnalysisError(message);
     return;
   }
 

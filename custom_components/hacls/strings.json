@@ -24,7 +24,7 @@
       },
       "player_url": {
         "title": "Player address",
-        "description": "Optional. The address of the public page on your LAN, for example http://homeassistant.local:8123/hacls_static/public/. Leave empty if you do not want one recorded.",
+        "description": "Optional. The address of the public page on your LAN, for example {example_url}. Leave empty if you do not want one recorded.",
         "data": {
           "player_url": "Player URL"
         }
@@ -94,7 +94,7 @@
       },
       "player_url": {
         "title": "Player address",
-        "description": "Optional. The address of the public page on your LAN, for example http://homeassistant.local:8123/hacls_static/public/. Leave empty if you do not want one recorded.",
+        "description": "Optional. The address of the public page on your LAN, for example {example_url}. Leave empty if you do not want one recorded.",
         "data": {
           "player_url": "Player URL"
         }

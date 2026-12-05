@@ -479,4 +479,7 @@ class HaclsOptionsFlow(_MqttCheck, OptionsFlow):
             step_id="player_url",
             data_schema=vol.Schema({vol.Optional(CONF_PLAYER_URL, default=default): str}),
             errors=errors,
+            description_placeholders={
+                "example_url": "http://homeassistant.local:8123/hacls_static/public/",
+            },
         )

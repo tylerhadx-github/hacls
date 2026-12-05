@@ -903,6 +903,95 @@ class HaclsLegacyImportView(HomeAssistantView):
         return self.json(result)
 
 
+async def _read_lyrics_multipart_file(request: web.Request) -> tuple[bytes, str]:
+    """Read multipart field ``file`` for Whisper upload; discard other parts."""
+    try:
+        reader = await request.multipart()
+    except Exception as err:
+        raise web.HTTPBadRequest(
+            text="Expected a multipart upload with field 'file'."
+        ) from err
+
+    filename = "upload.bin"
+    while True:
+        part = await reader.next()
+        if part is None:
+            break
+        if part.name != "file":
+            await _read_upload_part(part, budget=MAX_AUDIO_BYTES)
+            continue
+        filename = Path(part.filename or filename).name or filename
+        return await _read_upload_part(part, budget=MAX_AUDIO_BYTES), filename
+
+    raise web.HTTPBadRequest(text="Missing multipart field 'file'.")
+
+
+class HaclsLyricsFetchView(HomeAssistantView):
+    """POST /api/hacls/lyrics/fetch — LRCLIB lookup / auto (no Whisper upload)."""
+
+    url = "/api/hacls/lyrics/fetch"
+    name = "hacls:lyrics_fetch"
+    requires_auth = True
+
+    async def post(self, request: web.Request) -> web.Response:  # noqa: N802
+        _assert_admin(request)
+        from .lyrics_resolve import LyricsResolveError, async_fetch
+
+        hass: HomeAssistant = request.app["hass"]
+        try:
+            body = await request.json()
+        except Exception as err:
+            raise web.HTTPBadRequest(text="Expected a JSON object") from err
+        if not isinstance(body, dict):
+            raise web.HTTPBadRequest(text="Expected a JSON object")
+        try:
+            return self.json(await async_fetch(hass, body))
+        except LyricsResolveError as err:
+            raise web.HTTPBadRequest(text=str(err)) from err
+        except Exception as err:  # noqa: BLE001
+            _LOGGER.exception("HACLS lyrics fetch failed")
+            raise web.HTTPInternalServerError(text="Lyrics fetch failed") from err
+
+
+class HaclsLyricsWhisperView(HomeAssistantView):
+    """POST /api/hacls/lyrics/whisper — upload audio, start optional Whisper job."""
+
+    url = "/api/hacls/lyrics/whisper"
+    name = "hacls:lyrics_whisper"
+    requires_auth = True
+
+    async def post(self, request: web.Request) -> web.Response:  # noqa: N802
+        _assert_admin(request)
+        from .lyrics_resolve import LyricsResolveError, async_start_whisper_job
+
+        hass: HomeAssistant = request.app["hass"]
+        data, filename = await _read_lyrics_multipart_file(request)
+        try:
+            return self.json(await async_start_whisper_job(hass, data, filename))
+        except LyricsResolveError as err:
+            raise web.HTTPBadRequest(text=str(err)) from err
+        except Exception as err:  # noqa: BLE001
+            _LOGGER.exception("HACLS Whisper start failed")
+            raise web.HTTPInternalServerError(text="Whisper job failed to start") from err
+
+
+class HaclsLyricsJobView(HomeAssistantView):
+    """GET /api/hacls/lyrics/jobs/{job_id} — Whisper job status / words."""
+
+    url = "/api/hacls/lyrics/jobs/{job_id}"
+    name = "hacls:lyrics_job"
+    requires_auth = True
+
+    async def get(self, request: web.Request, job_id: str) -> web.Response:  # noqa: N802
+        _assert_admin(request)
+        from .lyrics_resolve import get_job
+
+        job = get_job(request.app["hass"], job_id)
+        if job is None:
+            raise web.HTTPNotFound(text="Lyrics job not found")
+        return self.json(job)
+
+
 def async_register_views(hass: HomeAssistant) -> None:
     """Register all HACLS views. Called once per Home Assistant run."""
     for view in (
@@ -929,5 +1018,8 @@ def async_register_views(hass: HomeAssistant) -> None:
         HaclsPacksView,
         HaclsLegacyDetectView,
         HaclsLegacyImportView,
+        HaclsLyricsFetchView,
+        HaclsLyricsWhisperView,
+        HaclsLyricsJobView,
     ):
         hass.http.register_view(view)

@@ -875,6 +875,151 @@ export const postSessionHaLoopRestore = async (
 };
 
 // ---------------------------------------------------------------------------
+// Lyrics resolve (lookup / Whisper) — POST/GET /api/hacls/lyrics/*
+// ---------------------------------------------------------------------------
+
+export type LyricsFetchSource = 'lookup' | 'auto';
+
+export interface SessionLyricWord {
+  t: number;
+  d?: number;
+  w: string;
+}
+
+export interface SessionLyricsFetchResult {
+  version: number;
+  words: SessionLyricWord[];
+  source: string;
+  warnings: string[];
+  wordCount: number;
+  message?: string;
+  needsWhisper?: boolean;
+  whisperAvailable?: boolean;
+  whisperHint?: string;
+  meta?: Record<string, unknown>;
+}
+
+export interface SessionLyricsWhisperStart {
+  jobId: string;
+  status: string;
+  source: string;
+}
+
+export interface SessionLyricsJob {
+  jobId: string;
+  status: 'queued' | 'running' | 'done' | 'error' | string;
+  source: string;
+  message?: string;
+  words?: SessionLyricWord[];
+  version?: number;
+  warnings?: string[];
+  wordCount?: number;
+}
+
+const assertSessionMode = (): void => {
+  if (!SESSION_MODE || BASE === '') {
+    throw new Error('HACLS session mode is not available in this build.');
+  }
+};
+
+const parseLyricWords = (value: unknown): SessionLyricWord[] => {
+  if (!Array.isArray(value)) return [];
+  const out: SessionLyricWord[] = [];
+  for (const row of value) {
+    if (!row || typeof row !== 'object') continue;
+    const rec = row as Record<string, unknown>;
+    if (typeof rec.t !== 'number' || typeof rec.w !== 'string') continue;
+    const item: SessionLyricWord = { t: rec.t, w: rec.w };
+    if (typeof rec.d === 'number' && rec.d > 0) item.d = rec.d;
+    out.push(item);
+  }
+  return out;
+};
+
+const parseLyricsFetchResult = (
+  row: Record<string, unknown>,
+  fallbackSource: string,
+): SessionLyricsFetchResult => {
+  const words = parseLyricWords(row.words);
+  return {
+    version: typeof row.version === 'number' ? row.version : 1,
+    words,
+    source: typeof row.source === 'string' ? row.source : fallbackSource,
+    warnings: toStringArray(row.warnings),
+    wordCount: typeof row.wordCount === 'number' ? row.wordCount : words.length,
+    message: toOptionalString(row.message),
+    needsWhisper: row.needsWhisper === true,
+    whisperAvailable: row.whisperAvailable === true,
+    whisperHint: toOptionalString(row.whisperHint),
+    meta: isUsableBody(row.meta) ? (row.meta as Record<string, unknown>) : undefined,
+  };
+};
+
+const parseLyricsJob = (row: Record<string, unknown>, fallbackJobId: string): SessionLyricsJob => ({
+  jobId: typeof row.jobId === 'string' ? row.jobId : fallbackJobId,
+  status: typeof row.status === 'string' ? row.status : 'error',
+  source: typeof row.source === 'string' ? row.source : 'whisper',
+  message: toOptionalString(row.message),
+  words: parseLyricWords(row.words),
+  version: typeof row.version === 'number' ? row.version : undefined,
+  warnings: toStringArray(row.warnings),
+  wordCount: typeof row.wordCount === 'number' ? row.wordCount : undefined,
+});
+
+/** `POST /api/hacls/lyrics/fetch` — LRCLIB lookup or auto (miss → needsWhisper). */
+export const postSessionLyricsFetch = async (body: {
+  source: LyricsFetchSource;
+  title: string;
+  artist?: string;
+  durationSeconds?: number;
+}): Promise<SessionLyricsFetchResult> => {
+  assertSessionMode();
+  try {
+    const { data } = await api.post('/hacls/lyrics/fetch', body, { timeout: 60_000 });
+    if (!isUsableBody(data)) throw new Error('Unexpected lyrics fetch response.');
+    return parseLyricsFetchResult(data as Record<string, unknown>, body.source);
+  } catch (err: unknown) {
+    if (isSessionNotFound(err)) throw new Error('Lyrics fetch API is not available yet (404).');
+    throw new Error(axiosMessage(err, 'Could not fetch lyrics.'));
+  }
+};
+
+/** `POST /api/hacls/lyrics/whisper` — start optional faster-whisper job (multipart file). */
+export const postSessionLyricsWhisper = async (file: File): Promise<SessionLyricsWhisperStart> => {
+  assertSessionMode();
+  const formData = new FormData();
+  formData.append('file', file);
+  try {
+    const { data } = await api.post('/hacls/lyrics/whisper', formData, { timeout: 60_000 });
+    if (!isUsableBody(data) || typeof (data as { jobId?: unknown }).jobId !== 'string') {
+      throw new Error('Unexpected Whisper start response.');
+    }
+    const row = data as Record<string, unknown>;
+    return {
+      jobId: row.jobId as string,
+      status: typeof row.status === 'string' ? row.status : 'queued',
+      source: typeof row.source === 'string' ? row.source : 'whisper',
+    };
+  } catch (err: unknown) {
+    if (isSessionNotFound(err)) throw new Error('Whisper lyrics API is not available yet (404).');
+    throw new Error(axiosMessage(err, 'Could not start Whisper transcription.'));
+  }
+};
+
+/** `GET /api/hacls/lyrics/jobs/{jobId}` — poll Whisper job. */
+export const fetchSessionLyricsJob = async (jobId: string): Promise<SessionLyricsJob> => {
+  assertSessionMode();
+  try {
+    const { data } = await api.get(`/hacls/lyrics/jobs/${encodeURIComponent(jobId)}`);
+    if (!isUsableBody(data)) throw new Error('Unexpected lyrics job response.');
+    return parseLyricsJob(data as Record<string, unknown>, jobId);
+  } catch (err: unknown) {
+    if (isSessionNotFound(err)) throw new Error('Lyrics job API is not available yet (404).');
+    throw new Error(axiosMessage(err, 'Could not load lyrics job.'));
+  }
+};
+
+// ---------------------------------------------------------------------------
 // Legacy setup detect / import (GET/POST /api/hacls/legacy/*)
 // ---------------------------------------------------------------------------
 

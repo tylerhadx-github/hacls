@@ -11,15 +11,52 @@
 
     <div v-if="open" class="lyrics-body">
       <p class="lyrics-note">
-        Import word-timed lyrics (enhanced LRC or HACLS JSON). When a word matches the short color list
-        (red, green, blue, white, gold, …), Scene Choreography adds a flash on your local-LAN RGB lights.
-        Use ↻ Regenerate after importing.
+        Fetch timed lyrics (LRCLIB lookup, or Whisper when installed) or import a file. When a word matches the
+        short color list (red, green, blue, white, gold, …), Scene Choreography adds a flash on your local-LAN RGB
+        lights. Use ↻ Regenerate after lyrics land.
       </p>
       <p v-if="themeName && themeName !== 'Scene Choreography'" class="lyrics-warn">
         The selected theme is “{{ themeName }}”. Color-word cues apply when generating with Scene Choreography.
       </p>
       <p class="lyrics-note">
         Color words: {{ colorWordList }}.
+      </p>
+
+      <div v-if="SESSION_MODE" class="fetch-box">
+        <label>
+          Song title
+          <input v-model="fetchTitle" type="text" autocomplete="off" placeholder="Track title for lookup" />
+        </label>
+        <label>
+          Artist <span class="lyrics-muted">(optional)</span>
+          <input v-model="fetchArtist" type="text" autocomplete="off" placeholder="Artist" />
+        </label>
+        <div class="lyrics-row">
+          <button
+            type="button"
+            class="secondary small"
+            :disabled="fetching !== null || !fetchTitle.trim()"
+            @click="fetchLookup"
+          >
+            {{ fetching === 'lookup' ? 'Looking up…' : 'Fetch lyrics (LRCLIB)' }}
+          </button>
+          <button
+            type="button"
+            class="secondary small"
+            :disabled="fetching !== null || !audioStore.audioFile"
+            :title="!audioStore.audioFile ? 'Load/analyze audio first' : 'Optional: needs faster-whisper on the HA host'"
+            @click="fetchWhisper"
+          >
+            {{ fetching === 'whisper' ? whisperProgress : 'Transcribe with Whisper' }}
+          </button>
+        </div>
+        <p class="lyrics-muted">
+          Lookup uses the public LRCLIB API. Whisper runs on the Home Assistant host only if
+          <code>faster-whisper</code> is installed there (optional; not required for HACS).
+        </p>
+      </div>
+      <p v-else class="lyrics-note">
+        Fetch/Transcribe need the HACLS panel session. Import below still works offline.
       </p>
 
       <div
@@ -82,23 +119,44 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { useTimelineStore } from '../stores/timelineStore';
+import { useAudioStore } from '../stores/audioStore';
 import { COLOR_WORD_MAP, matchColorWords } from '../services/colorWordCues';
-import { parseLyricsFile, parseLyricsText } from '../services/lyricsImport';
+import { parseLyricsFile, parseLyricsText, type LyricWord } from '../services/lyricsImport';
+import {
+  SESSION_MODE,
+  fetchSessionLyricsJob,
+  postSessionLyricsFetch,
+  postSessionLyricsWhisper,
+} from '../services/haSessionApi';
 
 defineProps<{ themeName?: string }>();
 
 const timelineStore = useTimelineStore();
+const audioStore = useAudioStore();
 const open = ref(timelineStore.lyricWords.length > 0);
 const pasteText = ref('');
 const isDragOver = ref(false);
 const fileInput = ref<HTMLInputElement | null>(null);
-const status = ref<{ kind: 'success' | 'error'; message: string; warnings: string[] } | null>(null);
+const status = ref<{ kind: 'success' | 'error' | 'info'; message: string; warnings: string[] } | null>(null);
+const fetchTitle = ref('');
+const fetchArtist = ref('');
+const fetching = ref<'lookup' | 'whisper' | null>(null);
+const whisperProgress = ref('Transcribing…');
 
 const colorWordList = Object.keys(COLOR_WORD_MAP).sort().join(', ');
 const matchedCount = computed(() => matchColorWords(timelineStore.lyricWords).length);
 const previewWords = computed(() => timelineStore.lyricWords.slice(0, 12));
+
+watch(
+  () => audioStore.audioFile?.name,
+  (name) => {
+    if (!name || fetchTitle.value.trim()) return;
+    fetchTitle.value = name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').trim();
+  },
+  { immediate: true },
+);
 
 const formatSeconds = (value: number): string => {
   const m = Math.floor(value / 60);
@@ -113,18 +171,26 @@ const isColorWord = (word: string): boolean => {
 
 const chooseFile = () => fileInput.value?.click();
 
+const setStatus = (
+  kind: 'success' | 'error' | 'info',
+  message: string,
+  warnings: string[] = [],
+) => {
+  status.value = { kind, message, warnings };
+};
+
+const applyWords = (words: LyricWord[], summary: string, warnings: string[] = []) => {
+  timelineStore.setLyricWords(words);
+  setStatus('success', summary, warnings);
+  open.value = true;
+};
+
 const applyResult = (result: Awaited<ReturnType<typeof parseLyricsText>>) => {
   if (!result.ok) {
-    status.value = { kind: 'error', message: result.error, warnings: [] };
+    setStatus('error', result.error);
     return;
   }
-  timelineStore.setLyricWords(result.words);
-  status.value = {
-    kind: 'success',
-    message: result.summary,
-    warnings: result.warnings
-  };
-  open.value = true;
+  applyWords(result.words, result.summary, result.warnings);
 };
 
 const importPasted = () => applyResult(parseLyricsText(pasteText.value));
@@ -146,7 +212,89 @@ const handleDrop = async (event: DragEvent) => {
 
 const clearLyrics = () => {
   timelineStore.setLyricWords([]);
-  status.value = { kind: 'success', message: 'Cleared imported lyrics.', warnings: [] };
+  setStatus('success', 'Cleared imported lyrics.');
+};
+
+const errorMessage = (err: unknown, fallback: string): string =>
+  err instanceof Error ? err.message : fallback;
+
+const fetchLookup = async () => {
+  if (!SESSION_MODE || !fetchTitle.value.trim()) return;
+  fetching.value = 'lookup';
+  status.value = null;
+  try {
+    const result = await postSessionLyricsFetch({
+      source: 'auto',
+      title: fetchTitle.value.trim(),
+      artist: fetchArtist.value.trim() || undefined,
+      durationSeconds: audioStore.duration > 0 ? audioStore.duration : undefined,
+    });
+    if (result.words.length > 0) {
+      const count = result.wordCount;
+      applyWords(
+        result.words,
+        result.message || `${count} word${count === 1 ? '' : 's'} from ${result.source}`,
+        result.warnings,
+      );
+      return;
+    }
+    setStatus(
+      'info',
+      result.message ||
+        'No synced lyrics found. Try Transcribe with Whisper (if installed) or import a file.',
+      result.whisperHint ? [result.whisperHint] : result.warnings,
+    );
+  } catch (err) {
+    setStatus('error', errorMessage(err, 'Could not fetch lyrics.'));
+  } finally {
+    fetching.value = null;
+  }
+};
+
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+const WHISPER_POLL_MS = 2000;
+const WHISPER_TIMEOUT_MS = 15 * 60 * 1000;
+
+const pollWhisperJob = async (jobId: string): Promise<void> => {
+  const deadline = Date.now() + WHISPER_TIMEOUT_MS;
+  while (Date.now() < deadline) {
+    await sleep(WHISPER_POLL_MS);
+    const job = await fetchSessionLyricsJob(jobId);
+
+    if (job.status === 'queued' || job.status === 'running') {
+      whisperProgress.value = job.message || job.status;
+      setStatus('info', job.message || `Whisper ${job.status}…`);
+      continue;
+    }
+
+    if (job.status === 'done' && job.words && job.words.length > 0) {
+      applyWords(
+        job.words,
+        job.message || `${job.words.length} words from Whisper`,
+        job.warnings || [],
+      );
+      return;
+    }
+
+    throw new Error(job.message || 'Whisper job failed.');
+  }
+  throw new Error('Whisper job timed out waiting for a result.');
+};
+
+const fetchWhisper = async () => {
+  if (!SESSION_MODE || !audioStore.audioFile) return;
+  fetching.value = 'whisper';
+  whisperProgress.value = 'Starting…';
+  setStatus('info', 'Whisper job started on the HA host…');
+  try {
+    const started = await postSessionLyricsWhisper(audioStore.audioFile);
+    await pollWhisperJob(started.jobId);
+  } catch (err) {
+    setStatus('error', errorMessage(err, 'Whisper transcription failed.'));
+  } finally {
+    fetching.value = null;
+    whisperProgress.value = 'Transcribing…';
+  }
 };
 </script>
 
@@ -260,6 +408,38 @@ const clearLyrics = () => {
 .lyrics-status.error {
   background: rgba(231, 76, 60, 0.12);
   color: #ffb4ac;
+}
+
+.lyrics-status.info {
+  background: rgba(102, 126, 234, 0.12);
+  color: #c5cdf8;
+}
+
+.fetch-box {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border-radius: 8px;
+  background: rgba(0, 0, 0, 0.18);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.fetch-box label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+  color: #c8d0e0;
+}
+
+.fetch-box input {
+  background: rgba(0, 0, 0, 0.25);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 6px;
+  color: #e8e8e8;
+  padding: 6px 8px;
+  font-size: 13px;
 }
 
 .preview {

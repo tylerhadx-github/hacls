@@ -23,7 +23,7 @@
 
 **HACLS** (Home Assistant Christmas / choreographed light shows) turns a song and the lights you already have in Home Assistant into a timed, music-synced show. Place fixtures on a 3D house, analyze the song, let the Director build a timeline, preview it, save it to the Library, and run nights from Schedule. It runs **inside** Home Assistant, so any light or switch entity HA knows can be part of the show — not a short brand allowlist. Local/LAN control is preferred when a local path exists.
 
-> **Status: 0.6.6, early.** Useful for building and running shows today; expect rough edges. Read [Before you rely on it](#before-you-rely-on-it).
+> **Status: 0.6.7, early.** Useful for building and running shows today; expect rough edges. Read [Before you rely on it](#before-you-rely-on-it).
 
 <p align="center">
   <img src="https://raw.githubusercontent.com/tylerhadx-github/hacls/main/docs/assets/designer-3d-house.png" alt="The HACLS Designer showing the 3D house at night" width="360">
@@ -53,7 +53,7 @@
 | **3D house** | Place and assign fixtures (sconces, trees, gutters, …). Several house packs in Settings. Try the [live demo](https://tylerhadx-github.github.io/hacls/) without Home Assistant. |
 | **Song analysis** | Upload audio in the Designer; HA runs beat/onset analysis (`ffmpeg` + `numpy` on the host). |
 | **Make my show** | The Director builds colors and effects from the analysis and your lights (runs in the browser). |
-| **Notes & lyrics accents** | Onsets drive note-chase style cues; optional word-timed lyrics (import LRC/JSON today) can flash color words (red, green, …) on Scene Choreography. |
+| **Notes & lyrics accents** | Onsets drive note-chase cues; fetch timed lyrics (LRCLIB lookup, optional Whisper) or import LRC/JSON → color-word flashes on Scene Choreography. |
 | **Library** | Shows and audio stored under `config/hacls/` on the HA host (not only the browser). |
 | **Schedule** | Nightly playlist + show window; default loop publishes play payloads over MQTT. Optional **HA-owned** loop writes a normal, editable Home Assistant automation (preview/apply with backup). |
 | **Visitor page** | In-package public SPA at `/hacls_static/public/` with now-playing JSON; optional song audio when you allow it. |
@@ -167,7 +167,7 @@ If you already run per-song automations, a playlist-loop automation, and an inde
 - [x] In-integration analyze, library, schedule, public page + audio policy
 - [x] Import existing HA playlist metadata into Library/Schedule
 - [x] Optional HA-owned playlist loop (visible automation, preview/apply)
-- [ ] Hybrid lyrics (3rd-party lookup + optional Whisper) → same timing file the Designer already imports
+- [x] Hybrid lyrics fetch (LRCLIB lookup + optional `faster-whisper` job) → same timing JSON / color words
 - [ ] Custom-domain DNS/cert wizard (today: mode + URL only)
 - [ ] Direct `hass` service cues for simple devices (exploration; script/MQTT remains the show path)
 

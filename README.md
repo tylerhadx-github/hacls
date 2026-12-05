@@ -21,9 +21,9 @@
   <a href="https://tylerhadx-github.github.io/hacls/"><strong>▶ Live 3D demo</strong></a> — music-synced house preview (no Home Assistant required)
 </p>
 
-HACLS turns a song and a few lights into a timed, music-synced light show. Place your lights on a 3D model of your house, let the Director pick colors and effects for the music, preview it, and export it to Home Assistant. Because it runs **inside** Home Assistant, you can use any light or switch entity HA already knows — not only a short vendor list. It still prefers your local network over any vendor cloud when a local path exists, so a show keeps running when the internet does not.
+**HACLS** (Home Assistant Christmas / choreographed light shows) turns a song and the lights you already have in Home Assistant into a timed, music-synced show. Place fixtures on a 3D house, analyze the song, let the Director build a timeline, preview it, save it to the Library, and run nights from Schedule. It runs **inside** Home Assistant, so any light or switch entity HA knows can be part of the show — not a short brand allowlist. Local/LAN control is preferred when a local path exists.
 
-> **Status: 0.6.4, early.** Sidebar tabs cover Designer, Live House, Library, Schedule, and Settings. Song analysis, now-playing, HA library storage, in-package public page, house packs, and the MQTT playlist loop live in the integration. Read [Current limitations](#current-limitations) before you install.
+> **Status: 0.6.5, early.** Useful for building and running shows today; expect rough edges. Read [Before you rely on it](#before-you-rely-on-it).
 
 <p align="center">
   <img src="https://raw.githubusercontent.com/tylerhadx-github/hacls/main/docs/assets/designer-3d-house.png" alt="The HACLS Designer showing the 3D house at night" width="360">
@@ -31,11 +31,13 @@ HACLS turns a song and a few lights into a timed, music-synced light show. Place
 
 ## Contents
 
-- [Features](#features)
+- [What you get](#what-you-get)
 - [Install](#install)
-- [Using it](#using-it)
-- [Current limitations](#current-limitations)
-- [Local LAN first (not a brand allowlist)](#local-lan-first-not-a-brand-allowlist)
+- [First show (typical path)](#first-show-typical-path)
+- [Visitor page](#visitor-page)
+- [Already have a hand-built HA playlist?](#already-have-a-hand-built-ha-playlist)
+- [Before you rely on it](#before-you-rely-on-it)
+- [Local LAN first](#local-lan-first)
 - [Security](#security)
 - [Roadmap](#roadmap)
 - [Repository layout](#repository-layout)
@@ -43,63 +45,67 @@ HACLS turns a song and a few lights into a timed, music-synced light show. Place
 - [Music and copyright](#music-and-copyright)
 - [License](#license)
 
-## Features
+## What you get
 
 | | |
 | --- | --- |
-| **Sidebar panel** | A HACLS entry in the Home Assistant sidebar (administrators only) with **Designer**, **Live House**, **Library**, **Schedule**, and **Settings** tabs. Live House mirrors your lights on the 3D house over your HA login — no LAN iframe. |
-| **3D house** | A Three.js house at night with fixtures you click to place and assign: sconces, lamp post, bushes, trees, gutter strips. Try the [live demo](https://tylerhadx-github.github.io/hacls/) (static Pages preview with a short royalty-free clip — no Home Assistant required). |
-| **Song analysis** | Upload a song in the panel; authenticated `POST /api/hacls/analyze` runs spectral-flux analysis on the HA host (ffmpeg + numpy). |
-| **Make my show** | The Director chooses colors, a lead effect and how busy the lights are for the song and your lights. It runs in your browser. |
-| **Timeline editor** | Beat-aligned effects you can edit, with a 2D and 3D preview. |
-| **Home Assistant export** | Writes shows as Home Assistant scripts and plays them over MQTT. |
-| **Any HA light or switch** | **Import from HA** pulls in the entities already in your instance (Zigbee, Z-Wave, Matter, Wi‑Fi, MQTT, cloud bridges, helpers, …). If Home Assistant can control it, you can place it on the house and put it in a show. |
-| **Local control first** | When several paths exist, HACLS prefers LAN/local integrations (for example LIFX LAN, Govee LAN via a bridge, localtuya) over cloud APIs. Cloud-backed entities still work through Home Assistant; dense per-cue cloud traffic is rate-limited / kept off the hot path where we can. |
-| **Any install type** | A Python integration, so it works on Home Assistant OS, Supervised, Container and Core. |
+| **Sidebar panel** | **Designer**, **Live House**, **Library**, **Schedule**, and **Settings** (administrators). |
+| **3D house** | Place and assign fixtures (sconces, trees, gutters, …). Several house packs in Settings. Try the [live demo](https://tylerhadx-github.github.io/hacls/) without Home Assistant. |
+| **Song analysis** | Upload audio in the Designer; HA runs beat/onset analysis (`ffmpeg` + `numpy` on the host). |
+| **Make my show** | The Director builds colors and effects from the analysis and your lights (runs in the browser). |
+| **Notes & lyrics accents** | Onsets drive note-chase style cues; optional word-timed lyrics (import LRC/JSON today) can flash color words (red, green, …) on Scene Choreography. |
+| **Library** | Shows and audio stored under `config/hacls/` on the HA host (not only the browser). |
+| **Schedule** | Nightly playlist + show window; default loop publishes play payloads over MQTT. Optional **HA-owned** loop writes a normal, editable Home Assistant automation (preview/apply with backup). |
+| **Visitor page** | In-package public SPA at `/hacls_static/public/` with now-playing JSON; optional song audio when you allow it. |
+| **Any HA light/switch** | **Import from HA** — Zigbee, Matter, MQTT, Wi‑Fi, cloud bridges HA already has, helpers, … |
 
 ## Install
 
 ### Requirements
 
-- Home Assistant 2024.7 or newer, any install type.
-- [HACS](https://hacs.xyz), or the built-in Marketplace in Home Assistant 2026.11 and newer.
-- **MQTT.** Shows run over MQTT, so HACLS checks for it during setup and asks for the play topic (default `christmas/lights/play`). If you do not have a broker yet:
-  1. Install and start the **Mosquitto broker** add-on from **Settings → Add-ons** (or set up a broker you already run).
-  2. Configure the **MQTT** integration if prompted.
-  3. Continue the HACLS setup. The Docker player uses the same broker through `MQTT_HOST`, `MQTT_PORT` and its credentials.
+- Home Assistant **2024.7+** (any install type: OS, Supervised, Container, Core).
+- [HACS](https://hacs.xyz), or Home Assistant Marketplace (2026.11+).
+- **MQTT** (shows announce “now playing” over a play topic). Typical path:
+  1. Install/start the **Mosquitto broker** add-on (or use a broker you already run).
+  2. Set up the **MQTT** integration if prompted.
+  3. Add **HACLS** and set the play topic (default `christmas/lights/play` — change it if you want).
 
 ### With HACS or the Marketplace
 
-1. Click the button at the top of this page, or in HACS open the menu, choose **Custom repositories**, and add `https://github.com/tylerhadx-github/hacls` as category **Integration**. In the Marketplace, use **Add from link**.
-2. Download **HACLS** and restart Home Assistant.
-3. Go to **Settings > Devices & services > Add integration** and pick **HACLS**.
+1. Use the badge at the top, or in HACS → **Custom repositories** add `https://github.com/tylerhadx-github/hacls` as **Integration**. In Marketplace, **Add from link**.
+2. Download **HACLS** and **restart** Home Assistant.
+3. **Settings → Devices & services → Add integration → HACLS**.
 4. Open **HACLS** in the sidebar.
 
-HACLS is not in the default HACS catalog yet, so it is added as a custom repository.
+HACLS is not in the default HACS catalog yet (custom repository).
 
 ### Manual install
 
-1. Download `hacls.zip` from the [latest release](https://github.com/tylerhadx-github/hacls/releases), or build it yourself (see [Development](#development)).
-2. Unzip it into `<config>/custom_components/hacls/`.
-3. Restart Home Assistant and add the **HACLS** integration as above.
+1. Download `hacls.zip` from the [latest release](https://github.com/tylerhadx-github/hacls/releases).
+2. Extract into `<config>/custom_components/hacls/`.
+3. Restart Home Assistant and add the integration.
 
-### Try it in a scratch Home Assistant first
+### Scratch Home Assistant (developers)
 
 ```bash
 docker compose -f dev/docker-compose.yml up -d
 ```
 
-Open <http://localhost:8123>, create a test user, and add the integration. Remove it with `docker compose -f dev/docker-compose.yml down`. This needs the built package, see [Development](#development).
+Open <http://localhost:8123>, create a user, add HACLS. Tear down with `docker compose -f dev/docker-compose.yml down`. Needs a built package — see [Development](#development).
 
-## Using it
+## First show (typical path)
 
-1. Open **HACLS** in the sidebar.
-2. In **Configure Lights**, **Import from HA** to bring in lights and switches from your instance, and place them on the house. That is not limited to one brand — anything HA exposes as a light or switch can be imported. The Designer uses the login you are already signed in with, so there is nothing to paste. (Running the Designer outside Home Assistant with Docker still asks for a long-lived access token.)
-3. Load a saved show or a Home Assistant script, edit the timeline, and export.
+1. **Settings** — pick a house pack; set access mode if you want a visitor URL later.
+2. **Designer → Configure Lights** — **Import from HA**, place fixtures on the house. Uses your existing HA login in the panel (no token paste).
+3. **Upload & analyze** a song (MP3/WAV/M4A/FLAC). The host needs `ffmpeg` on `PATH`.
+4. **Make my show** / Scene Choreography — generate the timeline; tweak in the editor; optional lyrics import for color-word flashes; regenerate after importing.
+5. **Save to Library** — show + analysis live on the HA host.
+6. **Schedule** — build a playlist from Library shows, set the show window, keep the loop **off** until you are ready. Prefer one owner for the night: either HACLS’s MQTT publisher **or** an HA playlist-loop automation — not both.
+7. **Export / play** — export scripts as needed; play payloads go out on your MQTT play topic so now-playing (and the visitor page) update.
 
-### Lovelace 3D preview (iframe)
+### Lovelace 3D preview (optional)
 
-No custom card is required. Add a Webpage card that points at the chromeless preview:
+Webpage card, chromeless preview:
 
 ```yaml
 type: iframe
@@ -107,98 +113,96 @@ url: /hacls_static/designer/index.html?view=preview3d
 aspect_ratio: 100%
 ```
 
-See [docs/lovelace/preview3d-iframe.md](docs/lovelace/preview3d-iframe.md) for notes.
+Details: [docs/lovelace/preview3d-iframe.md](docs/lovelace/preview3d-iframe.md).
 
-## Public page (the URL visitors open)
+## Visitor page
 
-From 0.6.0 the visitor page ships **inside the integration** at `/hacls_static/public/` (now-playing JSON at `/api/hacls/public/nowplaying`). The older `playlist-player` Docker app on port 5003 remains as a legacy path until you confirm the in-package page and retire it.
+Visitors open the **in-package** page:
 
-Record the visitor URL in the integration (keep personal hostnames out of git):
+- Page: `/hacls_static/public/` (use `…/index.html` if a bare directory URL is blocked)
+- Now playing: `GET /api/hacls/public/nowplaying`
+- Audio (optional): `GET /api/hacls/public/audio/{filename}` when Settings allow it
 
-1. Go to **Settings → Devices & services → HACLS → Configure**.
-2. Choose how visitors reach the page:
-   - **LAN only** — your own network.
-   - **Your own domain** — DDNS / reverse proxy / port forward to your home. Enter the domain; HACLS stores the page URL for `sensor.hacls_public_page_url`. Prefer this when you want visitor **audio** (set Settings → `audioServing` to `public_ok` only if you accept hosting that audio).
-   - **Cloudflare Tunnel** — fine for the page and now-playing JSON. On a **free** Cloudflare plan, song audio through a tunnel hostname is not allowed by Cloudflare's terms, so HACLS forces `audioServing` off in tunnel mode.
-3. The URL appears as **`sensor.hacls_public_page_url`**.
+**Configure** under **Settings → Devices & services → HACLS → Configure** (and the panel **Settings** tab):
 
-DNS / cert / generated proxy checklists are still a future wizard; until then you configure the forward or proxy yourself. Cutover steps (prove LAN public page → own domain + audioServing → stop Docker `playlist-player`): [docs/public-page-cutover.md](docs/public-page-cutover.md).
+| Access mode | Page / JSON | Visitor audio |
+| --- | --- | --- |
+| **LAN only** | On your network | `lan_only` or `public_ok` as you prefer |
+| **Own domain** | DDNS + reverse proxy or port forward to Home Assistant | Allowed — set **Audio serving** to **Public OK** only if you accept hosting song files on your hostname |
+| **Cloudflare Tunnel** (free plan) | Fine for page + JSON | Forced **off** (plan/terms + unreliable client IP) |
 
-## Current limitations
+The recorded URL is **`sensor.hacls_public_page_url`**. You still set up DNS/proxy/port forward yourself. Operator cutover notes (including retiring an old Docker visitor app): [docs/public-page-cutover.md](docs/public-page-cutover.md).
 
-Be aware of these before you rely on it:
+Audio files for streaming must exist in the HACLS library audio store (`config/hacls/library/audio/`), named to match your song mappings.
 
-- **Song analysis runs inside the integration** (`POST /api/hacls/analyze`, authenticated). Upload an MP3, WAV, M4A, or FLAC in the Designer; the host needs `ffmpeg` on PATH and installs `numpy` from the integration requirements. No separate analyzer container is required for the HACS panel. The .NET analyzer remains available for standalone Docker / parity checks.
-- **The Designer's HA connection** inside the HACLS panel uses your existing Home Assistant login through same-origin authenticated views, so no token is stored. Running the Designer standalone (Docker, or a dev server) still asks for a pasted long-lived token.
-- **Now-playing and schedule** live in the integration (MQTT via Home Assistant's broker client). Map payloads in `config/hacls/song-mappings.json`. **Do not** enable `switch.hacls_schedule` while an old Home Assistant playlist-loop automation is still on — both would publish play payloads.
-- **Legacy HA import (0.6.3):** Schedule can detect an existing Christmas playlist (loop, index helper, per-song automations) and import library stubs + playlist order. It does not rewrite `scripts.yaml` or disable your HA automations; imported shows are stubs until you open/edit them in the Designer.
-- **House packs:** default is the original split-level (2-car); also Midwest ranch (2-car), 1-car ranch, two-story, Cape Cod, and Craftsman (pick in Settings).
-- **Docker `playlist-player`:** optional legacy visitor stack; retire it only after the in-package public page works for your install.
-- Tested only against Home Assistant 2026.12 in a scratch container. No automated tests cover the integration yet.
+## Already have a hand-built HA playlist?
 
-## Local LAN first (not a brand allowlist)
+If you already run per-song automations, a playlist-loop automation, and an index helper:
 
-HACLS is a Home Assistant integration, so **support starts with whatever entities HA already has**. Zigbee bulbs, Matter plugs, ESPHome, MQTT lights, vendor clouds HA already talks to — Import from HA can bring them onto the house.
+- **Schedule → detect / import** can pull playlist order into HACLS as library stubs **without** rewriting your YAML or turning your loop off.
+- Keep your existing HA loop running while you explore; leave **`switch.hacls_schedule` off** so two systems do not publish play payloads at once.
+- From **0.6.5**, Schedule can optionally **preview/apply** an HA-owned playlist-loop automation (backup + confirm). Treat apply as a deliberate cutover.
 
-**Local LAN first** means priority, not exclusivity: when a device has a solid local path (examples we optimize for include LIFX LAN, Govee LAN through a bridge, and localtuya), prefer that so the show does not die with the internet. Cloud-only entities are still usable through Home Assistant; we try to keep heavy per-cue traffic off fragile cloud APIs. The published rate limits the project checks against are in [`.agents/skills/external-service-limits/limits.md`](.agents/skills/external-service-limits/limits.md).
+## Before you rely on it
 
-A later option is driving some fixtures with direct `hass` service calls from the integration (on/off for simple or “unknown” devices) in addition to script export — that path is planned, not the default show engine yet.
+- Early software: expect bugs; backup before HA-loop apply.
+- Analysis needs **ffmpeg** on the HA host; **numpy** comes from the integration requirements.
+- Dense shows can stress cloud-only light APIs — prefer local/LAN entities when you can ([limits notes](.agents/skills/external-service-limits/limits.md)).
+- Do **not** run HACLS schedule publish and a separate HA playlist loop enabled at the same time.
+- Integration automated tests are still thin; verify on a non-critical night first.
+
+## Local LAN first
+
+**Support = whatever entities Home Assistant already has.** Local LAN first is priority, not exclusivity: prefer solid local paths (examples we optimize for include LIFX LAN, Govee LAN via a bridge, localtuya) so a show survives internet loss. Cloud-backed entities still work through HA; heavy per-cue cloud traffic is kept off the hot path where possible.
 
 ## Security
 
-- The sidebar panel is admin-only. The Designer files are static files served by Home Assistant on its normal port, like any custom panel, and contain no secrets.
-- Never put a Home Assistant token, an MQTT password or a tunnel token in an issue, a screenshot or this repository.
-- Do not expose the Docker apps (`playlist-player`, the .NET Designer API) to the internet without reading [SECURITY.md](SECURITY.md).
+- Sidebar panel is **admin-only**. Designer static files contain no secrets.
+- Never put HA tokens, MQTT passwords, or tunnel tokens in issues, screenshots, or this repository.
+- Exposing visitor audio means you are hosting music files on your hostname — only enable **Public OK** if that is acceptable for your install. See [SECURITY.md](SECURITY.md).
 
 ## Roadmap
 
-- [x] Designer as a Home Assistant sidebar panel, installable with HACS
-- [x] Public page URL recorded in the integration entry (access mode + domain, plus a sensor)
-- [x] Browser-side beat analysis bridge (superseded for HACS by in-integration analyze)
-- [x] Now-playing inside the integration (MQTT play topic → sensor + `/api/hacls/nowplaying`)
-- [x] Python song analysis inside the integration (`POST /api/hacls/analyze`)
-- [x] Public visitor page + audio streaming inside the integration (`/hacls_static/public/`, audioServing policy)
-- [x] Show schedule / playlist loop managed from HACLS (`switch.hacls_schedule`; disable any old HA loop automation when enabling)
-- [x] Detect/import existing HA playlist setup into Library + Schedule (0.6.3 stubs; HA automations left intact)
-- [x] More house styles (default split-level 2-car; also Midwest ranch, 1-car ranch, two-story, Cape Cod, Craftsman)
-- [x] Live House tab: Three.js house that mirrors live smart-device state (session auth)
-- [x] Show install wizard (config flow + panel checklist); Lovelace iframe docs for `?view=preview3d`
-- [ ] Retire Docker `playlist-player` after in-package public page is confirmed on a live install ([cutover checklist](docs/public-page-cutover.md))
-- [ ] Custom-domain DNS/cert checklist wizard (config today is mode + URL only)
+- [x] HACS sidebar panel (Designer, Live House, Library, Schedule, Settings)
+- [x] In-integration analyze, library, schedule, public page + audio policy
+- [x] Import existing HA playlist metadata into Library/Schedule
+- [x] Optional HA-owned playlist loop (visible automation, preview/apply)
+- [ ] Hybrid lyrics (3rd-party lookup + optional Whisper) → same timing file the Designer already imports
+- [ ] Custom-domain DNS/cert wizard (today: mode + URL only)
+- [ ] Direct `hass` service cues for simple devices (exploration; script/MQTT remains the show path)
 
 ## Repository layout
 
 | Path | What |
 | --- | --- |
-| `custom_components/hacls/` | The Home Assistant integration |
-| `frontend/` | The Designer (Vue 3). `HACLS_BUILD=1 yarn build` builds it into the integration |
-| `backend/` | The .NET song analyzer and Designer API (Docker) |
-| `playlist-player/` | The .NET playlist player and public page (Docker) |
-| `demo/` | GitHub Pages static 3D demo ([live site](https://tylerhadx-github.github.io/hacls/); see `demo/README.md`) |
-| `scripts/` | Build and packaging scripts |
-| `dev/` | A scratch Home Assistant for testing |
+| `custom_components/hacls/` | Home Assistant integration (what HACS installs) |
+| `frontend/` | Designer + public SPA sources |
+| `demo/` | GitHub Pages 3D demo |
+| `scripts/` | Build / packaging |
+| `dev/` | Scratch Home Assistant compose |
+| `backend/`, `playlist-player/` | Legacy .NET analyzer / visitor Docker (not required for a new HACS install) |
 
 ## Development
 
-You need Node 20 or newer, Yarn 3, and Python 3.
+Node 20+, Yarn 3, Python 3:
 
 ```bash
-# Build the Designer into the integration and write dist/hacls.zip
-scripts/build-designer.sh                              # Linux and macOS
+# Build Designer + public SPA into the integration and write dist/hacls.zip
+scripts/build-designer.sh                              # Linux / macOS
 powershell -File scripts\build-designer.ps1            # Windows
 
-# Build the GitHub Pages 3D demo (demo/dist/)
+# GitHub Pages demo
 node scripts/build-pages.mjs
 
-# Test in a scratch Home Assistant
+# Scratch HA
 docker compose -f dev/docker-compose.yml up -d
 ```
 
-`dev/ha-config` holds the scratch instance and is git-ignored. The Designer's own checks run with `yarn check:*` in `frontend/` (see `package.json`).
+`dev/ha-config` is git-ignored. Frontend checks: `yarn check:*` in `frontend/`.
 
 ## Music and copyright
 
-Audio files are not part of this repository, and `*.mp3`, `*.wav`, `*.m4a` and `*.flac` are git-ignored. You are responsible for the right to play any music through your lights, and for anything you stream to visitors.
+Audio is not in this repository (`*.mp3` / `*.wav` / `*.m4a` / `*.flac` are ignored). You are responsible for rights to play and to stream music to visitors.
 
 ## License
 

@@ -67,6 +67,25 @@ textarea {
   transition: all 0.3s ease;
 }
 
+/* Ask the OS for a dark native popup; pair with explicit option colors. */
+select {
+  color-scheme: dark;
+}
+
+/*
+ * Open <select> lists are drawn by the browser. Without this, Windows often
+ * keeps a light menu while options inherit the closed-field light text.
+ */
+select option,
+select optgroup {
+  background-color: #111a2e;
+  color: #f1f5f9;
+}
+
+select option:disabled {
+  color: #94a3b8;
+}
+
 input:focus,
 select:focus,
 textarea:focus {

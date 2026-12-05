@@ -24,6 +24,9 @@ from .const import (
     DEFAULT_MQTT_PLAY_TOPIC,
     DEFAULT_SONG_DURATION_SECONDS,
     DOMAIN,
+    LOOP_MODE_HA_AUTOMATION,
+    LOOP_MODE_MQTT_PUBLISHER,
+    LOOP_MODES,
     SCHEDULE_STATE_IDLE,
     SCHEDULE_STATE_PLAYING,
     SCHEDULE_STATE_STOPPED,
@@ -51,6 +54,8 @@ def default_schedule() -> dict[str, Any]:
         "enabled": False,
         "playlist": [],
         "forceOutsideWindow": False,
+        "loopMode": LOOP_MODE_MQTT_PUBLISHER,
+        "haLoop": None,
     }
 
 
@@ -88,6 +93,19 @@ def normalize_schedule(raw: dict[str, Any]) -> dict[str, Any]:
             if isinstance(item, str) and item.strip():
                 clean.append(item.strip())
         out["playlist"] = clean
+    loop_mode = raw.get("loopMode")
+    if loop_mode in LOOP_MODES:
+        out["loopMode"] = loop_mode
+    ha_loop = raw.get("haLoop")
+    if isinstance(ha_loop, dict):
+        cleaned: dict[str, Any] = {}
+        for key in ("configId", "lastWrittenSha256", "writtenAt", "entityIdHint", "alias"):
+            value = ha_loop.get(key)
+            if isinstance(value, str) and value.strip():
+                cleaned[key] = value.strip()
+        out["haLoop"] = cleaned or None
+    elif ha_loop is None:
+        out["haLoop"] = None
     out["version"] = 1
     return out
 
@@ -95,6 +113,10 @@ def normalize_schedule(raw: dict[str, Any]) -> dict[str, Any]:
 def validate_schedule_body(raw: Any) -> dict[str, Any]:
     if not isinstance(raw, dict):
         raise ScheduleError("Schedule body must be a JSON object")
+    if "loopMode" in raw and raw["loopMode"] not in LOOP_MODES:
+        raise ScheduleError(
+            f"loopMode must be one of: {', '.join(LOOP_MODES)}"
+        )
     return normalize_schedule(raw)
 
 
@@ -310,8 +332,36 @@ class ScheduleService:
         if service is not None and isinstance(offset, (int, float)):
             service.light_startup_offset = float(offset)
 
+    async def async_reload_from_disk(self) -> None:
+        """Reload schedule.json after an external writer (HA-loop apply/restore)."""
+        root = hacls_root(self.hass)
+        self._schedule = await self.hass.async_add_executor_job(
+            load_schedule_sync, schedule_path(root)
+        )
+        if self._loop_mode() == LOOP_MODE_HA_AUTOMATION:
+            self._cancel_timer()
+            self._apply_idle_state()
+        self._notify()
+
+    def _loop_mode(self) -> str:
+        mode = self._schedule.get("loopMode")
+        return mode if mode in LOOP_MODES else LOOP_MODE_MQTT_PUBLISHER
+
+    def is_ha_automation_mode(self) -> bool:
+        return self._loop_mode() == LOOP_MODE_HA_AUTOMATION
+
     async def async_save_schedule(self, data: dict[str, Any]) -> dict[str, Any]:
-        normalized = normalize_schedule(data)
+        # Preserve haLoop fingerprint unless the caller explicitly sends a dict.
+        # HTTP PUT normalize may set haLoop=None when the client omits it.
+        incoming = dict(data)
+        confirm_mode = bool(incoming.pop("confirmLoopMode", False))
+        existing_ha = self._schedule.get("haLoop")
+        if isinstance(existing_ha, dict) and not isinstance(incoming.get("haLoop"), dict):
+            incoming["haLoop"] = existing_ha
+        normalized = normalize_schedule(incoming)
+        await self._async_validate_loop_mode_transition(
+            normalized, confirm_loop_mode=confirm_mode
+        )
         root = hacls_root(self.hass)
 
         def _save() -> None:
@@ -320,7 +370,41 @@ class ScheduleService:
 
         await self.hass.async_add_executor_job(_save)
         was_enabled = bool(self._schedule.get("enabled"))
+        was_mode = self._loop_mode()
         self._schedule = normalized
+        new_mode = self._loop_mode()
+
+        # Switching into HA mode always stops the MQTT publisher.
+        if new_mode == LOOP_MODE_HA_AUTOMATION and was_mode != LOOP_MODE_HA_AUTOMATION:
+            self._cancel_timer()
+            self._current_show_id = None
+            self._ends_at = None
+            self._publishing = False
+            self._state = SCHEDULE_STATE_IDLE
+            # Leave HA automation off until switch/UI enables it (do not auto-start).
+            if normalized.get("enabled"):
+                # Persist enabled=false until explicit start in HA mode after mode switch.
+                normalized = {**normalized, "enabled": False}
+                self._schedule = normalized
+
+                def _save_disabled() -> None:
+                    save_schedule_sync(schedule_path(root), normalized)
+
+                await self.hass.async_add_executor_job(_save_disabled)
+            self._notify()
+            return normalized
+
+        if new_mode == LOOP_MODE_HA_AUTOMATION:
+            if normalized.get("enabled") and not was_enabled:
+                self._manual_stopped = False
+                await self.async_start(force=False)
+            elif not normalized.get("enabled") and was_enabled:
+                await self.async_stop()
+            else:
+                self._apply_idle_state()
+                self._notify()
+            return normalized
+
         if normalized.get("enabled") and not was_enabled:
             self._manual_stopped = False
             await self.async_start(force=False)
@@ -330,6 +414,60 @@ class ScheduleService:
             self._apply_idle_state()
             self._notify()
         return normalized
+
+    async def _async_validate_loop_mode_transition(
+        self, normalized: dict[str, Any], *, confirm_loop_mode: bool = False
+    ) -> None:
+        """Enforce ADR-010 mode-switch preconditions (raises ScheduleError → 409 via HTTP)."""
+        new_mode = normalized.get("loopMode") or LOOP_MODE_MQTT_PUBLISHER
+        old_mode = self._loop_mode()
+        if new_mode == old_mode:
+            # Still block enabling MQTT publisher while HA loop is on.
+            if (
+                new_mode == LOOP_MODE_MQTT_PUBLISHER
+                and normalized.get("enabled")
+                and not self._schedule.get("enabled")
+            ):
+                from .ha_playlist_loop import ha_loop_is_on
+
+                if ha_loop_is_on(self.hass, self._settings):
+                    raise ScheduleError(
+                        "Refuse enabling MQTT publisher while the HA playlist loop is on; "
+                        "disable the HA automation first"
+                    )
+            return
+
+        if not confirm_loop_mode:
+            raise ScheduleError(
+                "Changing loopMode requires confirmLoopMode: true"
+            )
+
+        from .ha_playlist_loop import ha_loop_is_on, resolve_loop_target
+
+        if new_mode == LOOP_MODE_HA_AUTOMATION:
+            target = resolve_loop_target(self.hass, self._settings)
+            ha_meta = normalized.get("haLoop") or self._schedule.get("haLoop")
+            managed = isinstance(ha_meta, dict) and isinstance(ha_meta.get("configId"), str)
+            if target.get("mode") == "blocked":
+                raise ScheduleError(target.get("reason") or "HA loop target blocked")
+            if not managed and target.get("mode") != "adopt":
+                raise ScheduleError(
+                    "Switching to ha_automation requires a managed loop; "
+                    "preview & apply the HA automation first"
+                )
+            # Force publisher stopped — caller persists enabled separately.
+            return
+
+        if new_mode == LOOP_MODE_MQTT_PUBLISHER:
+            if ha_loop_is_on(self.hass, self._settings):
+                raise ScheduleError(
+                    "Disable the HA playlist-loop automation before switching back "
+                    "to mqtt_publisher"
+                )
+            if normalized.get("enabled") and ha_loop_is_on(self.hass, self._settings):
+                raise ScheduleError(
+                    "Refuse enabling MQTT publisher while the HA playlist loop is on"
+                )
 
     def get_schedule(self) -> dict[str, Any]:
         return dict(self._schedule)
@@ -382,6 +520,12 @@ class ScheduleService:
 
     async def async_evaluate(self) -> None:
         """Start or stop based on enabled + window."""
+        # HA-owned loop: never MQTT-publish; HA automation owns the night.
+        if self.is_ha_automation_mode():
+            self._cancel_timer()
+            self._apply_idle_state()
+            self._notify()
+            return
         if not self._schedule.get("enabled") or self._manual_stopped:
             self._apply_idle_state()
             self._notify()
@@ -421,6 +565,16 @@ class ScheduleService:
             await self.hass.async_add_executor_job(_save)
             self._schedule = normalize_schedule(updated)
 
+        if self.is_ha_automation_mode():
+            from .ha_playlist_loop import async_set_ha_loop_enabled
+
+            result = await async_set_ha_loop_enabled(
+                self.hass, self._settings, self._schedule, True
+            )
+            self._state = SCHEDULE_STATE_PLAYING
+            self._notify()
+            return {"ok": True, "state": self._state, "haLoop": result}
+
         if self._state == SCHEDULE_STATE_PLAYING and not force:
             return {"ok": True, "reason": "already_playing", "state": self._state}
 
@@ -443,10 +597,28 @@ class ScheduleService:
         self._current_show_id = None
         self._ends_at = None
         self._state = SCHEDULE_STATE_STOPPED
+        if self.is_ha_automation_mode():
+            from .ha_playlist_loop import async_set_ha_loop_enabled
+
+            try:
+                await async_set_ha_loop_enabled(
+                    self.hass, self._settings, self._schedule, False
+                )
+            except ScheduleError as err:
+                self._notify()
+                return {"ok": False, "reason": str(err), "state": self._state}
         self._notify()
         return {"ok": True, "state": self._state}
 
     async def async_set_enabled(self, enabled: bool) -> None:
+        if enabled and not self.is_ha_automation_mode():
+            from .ha_playlist_loop import ha_loop_is_on
+
+            if ha_loop_is_on(self.hass, self._settings):
+                raise ScheduleError(
+                    "Refuse enabling MQTT publisher while the HA playlist loop is on; "
+                    "disable the HA automation first"
+                )
         updated = {**self._schedule, "enabled": enabled}
         root = hacls_root(self.hass)
 
@@ -467,6 +639,9 @@ class ScheduleService:
 
     async def _async_publish_current(self, *, force: bool = False) -> None:
         """Publish the current playlist item. Serialized so evaluate/start cannot double-fire."""
+        if self.is_ha_automation_mode():
+            _LOGGER.debug("HACLS schedule: skipping MQTT publish (ha_automation mode)")
+            return
         async with self._publish_lock:
             if self._publishing:
                 return
@@ -577,6 +752,11 @@ class ScheduleService:
         self._notify()
 
     async def _async_advance(self) -> None:
+        if self.is_ha_automation_mode():
+            self._cancel_timer()
+            self._apply_idle_state()
+            self._notify()
+            return
         playlist = list(self._schedule.get("playlist") or [])
         if playlist:
             self._index = (self._index + 1) % len(playlist)

@@ -360,7 +360,8 @@ Backend and frontend can proceed in parallel once this freeze is consumed: FE ma
 | Choice | Decision |
 | --- | --- |
 | **0.6.3** | **Selected** — additive admin APIs + storage import; no breaking contracts |
-| 0.7.0 | Rejected for this slice — reserve for HA automation cutover, schedule ownership takeover, or breaking settings/API changes |
+| 0.6.5 | Later slice — HA-owned playlist loop (ADR-010); stays on the 0.6 line |
+| 0.7.0 | Deferred — reserve for a later breaking / ownership cutover if needed |
 
 Bump `manifest.json` `version` to `0.6.3` with the implementation PR.
 

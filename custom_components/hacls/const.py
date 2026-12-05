@@ -56,6 +56,17 @@ LIBRARY_DIR = "library"
 LIBRARY_INDEX_FILENAME = "index.json"
 LIBRARY_SHOWS_DIR = "shows"
 LIBRARY_AUDIO_DIR = "audio"
+PLAYLIST_LOOP_BACKUP_DIR = "backups/playlist-loop"
+
+# HA-owned playlist loop (0.6.5 / ADR-010).
+LOOP_MODE_MQTT_PUBLISHER = "mqtt_publisher"
+LOOP_MODE_HA_AUTOMATION = "ha_automation"
+LOOP_MODES = (LOOP_MODE_MQTT_PUBLISHER, LOOP_MODE_HA_AUTOMATION)
+DEFAULT_PLAYLIST_LOOP_ALIAS = "Christmas Playlist Loop"
+DEFAULT_PLAYLIST_LOOP_CONFIG_ID = "hacls_playlist_loop"
+MAX_PLAYLIST_LOOP_BACKUPS = 10
+MAX_PLAYLIST_SONGS = 100
+MAX_HA_LOOP_APPLY_BYTES = 100 * 1024
 
 # Size limits (soft guidance enforced with clear errors).
 MAX_AUDIO_BYTES = 10 * 1024 * 1024

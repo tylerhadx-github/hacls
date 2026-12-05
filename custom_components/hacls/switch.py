@@ -58,7 +58,15 @@ class HaclsScheduleSwitch(SwitchEntity):
         return self._enabled
 
     async def async_turn_on(self, **kwargs: Any) -> None:
-        await self._service.async_set_enabled(True)
+        from .schedule import ScheduleError
+
+        try:
+            await self._service.async_set_enabled(True)
+        except ScheduleError:
+            # Dual-fire / mode precondition — leave switch off and re-raise for HA UI.
+            self._enabled = bool(self._service.get_schedule().get("enabled"))
+            self.async_write_ha_state()
+            raise
         self._enabled = True
         self.async_write_ha_state()
 

@@ -52,6 +52,8 @@ def default_settings() -> dict[str, Any]:
         "lightStartupOffsetSeconds": DEFAULT_LIGHT_STARTUP_OFFSET,
         "scriptPrefix": "light_show_",
         "playlistLoopAlias": "Christmas Playlist Loop",
+        "playlistLoop": {"id": "", "alias": "Christmas Playlist Loop"},
+        "playlistIndexEntity": "input_number.christmas_playlist_index",
     }
 
 
@@ -77,8 +79,17 @@ def _merge_defaults_from_example(base: dict[str, Any]) -> dict[str, Any]:
     if isinstance(raw.get("scriptPrefix"), str) and raw["scriptPrefix"]:
         out["scriptPrefix"] = raw["scriptPrefix"]
     playlist = raw.get("playlistLoop")
-    if isinstance(playlist, dict) and isinstance(playlist.get("alias"), str):
-        out["playlistLoopAlias"] = playlist["alias"]
+    if isinstance(playlist, dict):
+        if isinstance(playlist.get("alias"), str) and playlist["alias"].strip():
+            out["playlistLoopAlias"] = playlist["alias"].strip()
+            out["playlistLoop"] = {
+                "id": playlist["id"].strip()
+                if isinstance(playlist.get("id"), str) and playlist["id"].strip()
+                else "",
+                "alias": playlist["alias"].strip(),
+            }
+    if isinstance(raw.get("playlistIndexEntity"), str) and raw["playlistIndexEntity"].strip():
+        out["playlistIndexEntity"] = raw["playlistIndexEntity"].strip()
     return out
 
 
@@ -139,6 +150,23 @@ def normalize_settings(
     # Optional: discovered input_number entity for the legacy playlist index.
     if isinstance(raw.get("playlistIndexEntity"), str) and raw["playlistIndexEntity"].strip():
         out["playlistIndexEntity"] = raw["playlistIndexEntity"].strip()
+    # Additive playlistLoop { id, alias } — keeps playlistLoopAlias in sync.
+    playlist_loop = raw.get("playlistLoop")
+    if isinstance(playlist_loop, dict):
+        loop_id = ""
+        loop_alias = out.get("playlistLoopAlias") or "Christmas Playlist Loop"
+        if isinstance(playlist_loop.get("id"), str) and playlist_loop["id"].strip():
+            loop_id = playlist_loop["id"].strip()
+        if isinstance(playlist_loop.get("alias"), str) and playlist_loop["alias"].strip():
+            loop_alias = playlist_loop["alias"].strip()
+            out["playlistLoopAlias"] = loop_alias
+        out["playlistLoop"] = {"id": loop_id, "alias": loop_alias}
+    elif isinstance(out.get("playlistLoopAlias"), str):
+        existing = out.get("playlistLoop")
+        existing_id = ""
+        if isinstance(existing, dict) and isinstance(existing.get("id"), str):
+            existing_id = existing["id"]
+        out["playlistLoop"] = {"id": existing_id, "alias": out["playlistLoopAlias"]}
 
     show_window = raw.get("showWindow")
     if isinstance(show_window, dict):

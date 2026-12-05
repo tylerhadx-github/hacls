@@ -15,6 +15,7 @@ from .const import (
     LIBRARY_INDEX_FILENAME,
     LIBRARY_SHOWS_DIR,
     MAPPINGS_FILENAME,
+    PLAYLIST_LOOP_BACKUP_DIR,
     SCHEDULE_FILENAME,
     SETTINGS_FILENAME,
 )
@@ -32,6 +33,11 @@ def ensure_storage_dirs(root: Path) -> None:
     """Create the HACLS storage tree (idempotent)."""
     (root / LIBRARY_DIR / LIBRARY_SHOWS_DIR).mkdir(parents=True, exist_ok=True)
     (root / LIBRARY_DIR / LIBRARY_AUDIO_DIR).mkdir(parents=True, exist_ok=True)
+    (root / PLAYLIST_LOOP_BACKUP_DIR).mkdir(parents=True, exist_ok=True)
+
+
+def playlist_loop_backup_dir(root: Path) -> Path:
+    return root / PLAYLIST_LOOP_BACKUP_DIR
 
 
 def settings_path(root: Path) -> Path:

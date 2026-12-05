@@ -953,13 +953,14 @@ async def async_detect_legacy(hass: HomeAssistant) -> dict[str, Any]:
 
     index_shows, mappings, schedule_data = await hass.async_add_executor_job(_load_local)
 
-    def _load_configs() -> tuple[dict[str, dict[str, Any]], dict[str, Any]]:
+    def _load_configs() -> dict[str, dict[str, Any]]:
+        # Skip scripts.yaml here — light-show installs make it huge and detect
+        # only needs it for optional duration fallback (we default instead).
         yaml_items = _load_automations_yaml(hass)
         storage_items = _load_storage_automations(hass)
-        scripts = _load_scripts_yaml(hass)
-        return _index_automations(yaml_items, storage_items), scripts
+        return _index_automations(yaml_items, storage_items)
 
-    automation_index, scripts = await hass.async_add_executor_job(_load_configs)
+    automation_index = await hass.async_add_executor_job(_load_configs)
 
     loop = _detect_playlist_loop(hass, loop_alias)
     playlist_index = _detect_playlist_index(hass)
@@ -970,7 +971,7 @@ async def async_detect_legacy(hass: HomeAssistant) -> dict[str, Any]:
         automation_index,
         index_shows=index_shows,
         mappings=mappings,
-        scripts=scripts,
+        scripts={},  # durations from automation delays or DEFAULT_SONG_DURATION_SECONDS
     )
 
     loop_config = None

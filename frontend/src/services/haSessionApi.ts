@@ -445,14 +445,36 @@ export const putSessionMappings = async (mappings: unknown[]): Promise<unknown[]
 };
 
 // ---------------------------------------------------------------------------
-// Schedule (GET/PUT + start/stop)
+// Schedule (GET/PUT + start/stop + HA-owned playlist loop)
+// Frozen HTTP: docs/delivery/hacls-ha-owned-playlist-loop.md §6
 // ---------------------------------------------------------------------------
+
+/** Who owns the nightly playlist loop (`schedule.json` / GET schedule). */
+export type ScheduleLoopMode = 'mqtt_publisher' | 'ha_automation';
+
+/**
+ * Managed / adopted HA playlist-loop automation summary on GET `/api/hacls/schedule`.
+ * `drift` is true when live SHA ≠ lastWrittenSha256 (hand-edit detected).
+ */
+export interface SessionHaLoopInfo {
+  configId?: string | null;
+  entityId?: string | null;
+  alias?: string | null;
+  enabled?: boolean;
+  lastWrittenSha256?: string | null;
+  drift?: boolean;
+  writable?: boolean;
+}
 
 export interface SessionSchedule {
   version: number;
   enabled: boolean;
   playlist: string[];
   forceOutsideWindow: boolean;
+  /** Default `mqtt_publisher` until the operator opts into HA automation ownership. */
+  loopMode: ScheduleLoopMode;
+  /** Present when the backend exposes HA loop state (0.6.5+). */
+  haLoop?: SessionHaLoopInfo | null;
   /** Live engine state string (`idle` | `waiting` | `playing` | `stopped`). */
   status?: string;
   window_active?: boolean;
@@ -462,13 +484,105 @@ export interface SessionSchedule {
   ends_at?: string | null;
 }
 
-const parseSchedulePayload = (data: unknown, fallback?: SessionSchedule): SessionSchedule => {
-  const empty: SessionSchedule = fallback ?? {
-    version: 1,
-    enabled: false,
-    playlist: [],
-    forceOutsideWindow: false,
+export type HaLoopPreviewAction = 'adopt' | 'create' | 'blocked';
+
+/** Response from `GET /api/hacls/schedule/ha-loop/preview` (no writes). */
+export interface SessionHaLoopPreview {
+  action: HaLoopPreviewAction;
+  configId?: string | null;
+  entityId?: string | null;
+  alias?: string | null;
+  /** Live pre-image SHA, or `"absent"` when creating. */
+  expectSha256: string;
+  drift: boolean;
+  backupNeeded: boolean;
+  writable: boolean;
+  generatedConfig?: Record<string, unknown> | null;
+  vocabularyNotes: string[];
+  durationsUsed: Array<{ showId: string; durationSeconds: number; source?: string }>;
+  warnings: string[];
+  /** Optional free-form message when action is blocked. */
+  message?: string;
+}
+
+export interface SessionHaLoopApplyRequest {
+  confirm: true;
+  expectSha256: string;
+  forceHandEditOverwrite?: boolean;
+  /** Opt into `ha_automation` after a successful write (BE does not auto-switch). */
+  setLoopMode?: true | ScheduleLoopMode;
+  /** Same meaning as schedule.forceOutsideWindow when applying inside the show window. */
+  forceOutsideWindow?: boolean;
+  windowAck?: boolean;
+}
+
+export interface SessionHaLoopApplyResponse {
+  ok: boolean;
+  configId?: string | null;
+  entityId?: string | null;
+  alias?: string | null;
+  lastWrittenSha256?: string | null;
+  loopMode?: ScheduleLoopMode;
+  schedule?: SessionSchedule;
+  warnings: string[];
+  message?: string;
+}
+
+export interface SessionHaLoopBackupMeta {
+  backupId: string;
+  configId?: string | null;
+  alias?: string | null;
+  sha256?: string | null;
+  savedAt?: string | null;
+}
+
+export interface SessionHaLoopRestoreRequest {
+  backupId: string;
+  expectSha256: string;
+  confirm: true;
+}
+
+export interface SessionHaLoopRestoreResponse {
+  ok: boolean;
+  configId?: string | null;
+  lastWrittenSha256?: string | null;
+  schedule?: SessionSchedule;
+  warnings: string[];
+  message?: string;
+}
+
+const parseLoopMode = (value: unknown, fallback: ScheduleLoopMode = 'mqtt_publisher'): ScheduleLoopMode =>
+  value === 'ha_automation' || value === 'mqtt_publisher' ? value : fallback;
+
+const parseHaLoopInfo = (value: unknown): SessionHaLoopInfo | null => {
+  if (!isUsableBody(value)) return null;
+  const row = value as Record<string, unknown>;
+  return {
+    configId: typeof row.configId === 'string' ? row.configId : row.configId === null ? null : undefined,
+    entityId: typeof row.entityId === 'string' ? row.entityId : row.entityId === null ? null : undefined,
+    alias: typeof row.alias === 'string' ? row.alias : row.alias === null ? null : undefined,
+    enabled: typeof row.enabled === 'boolean' ? row.enabled : undefined,
+    lastWrittenSha256:
+      typeof row.lastWrittenSha256 === 'string'
+        ? row.lastWrittenSha256
+        : row.lastWrittenSha256 === null
+          ? null
+          : undefined,
+    drift: typeof row.drift === 'boolean' ? row.drift : undefined,
+    writable: typeof row.writable === 'boolean' ? row.writable : undefined,
   };
+};
+
+const emptySchedule = (): SessionSchedule => ({
+  version: 1,
+  enabled: false,
+  playlist: [],
+  forceOutsideWindow: false,
+  loopMode: 'mqtt_publisher',
+});
+
+const parseSchedulePayload = (data: unknown, fallback?: SessionSchedule): SessionSchedule => {
+  const empty: SessionSchedule = fallback ?? emptySchedule();
   if (!isUsableBody(data)) return empty;
   const row = data as Record<string, unknown>;
   const statusObj =
@@ -481,6 +595,7 @@ const parseSchedulePayload = (data: unknown, fallback?: SessionSchedule): Sessio
       : statusObj && typeof statusObj.state === 'string'
         ? statusObj.state
         : undefined;
+  const haLoop = parseHaLoopInfo(row.haLoop);
   return {
     version: typeof row.version === 'number' ? row.version : empty.version,
     enabled: row.enabled === true,
@@ -488,6 +603,8 @@ const parseSchedulePayload = (data: unknown, fallback?: SessionSchedule): Sessio
       ? row.playlist.filter((id): id is string => typeof id === 'string')
       : empty.playlist,
     forceOutsideWindow: row.forceOutsideWindow === true,
+    loopMode: parseLoopMode(row.loopMode, empty.loopMode),
+    haLoop: haLoop ?? empty.haLoop ?? null,
     status: statusString,
     window_active:
       typeof row.window_active === 'boolean'
@@ -522,9 +639,121 @@ const parseSchedulePayload = (data: unknown, fallback?: SessionSchedule): Sessio
   };
 };
 
+const parseHaLoopPreview = (data: unknown): SessionHaLoopPreview => {
+  const empty: SessionHaLoopPreview = {
+    action: 'blocked',
+    expectSha256: 'absent',
+    drift: false,
+    backupNeeded: false,
+    writable: false,
+    vocabularyNotes: [],
+    durationsUsed: [],
+    warnings: [],
+  };
+  if (!isUsableBody(data)) return empty;
+  const row = data as Record<string, unknown>;
+  const actionRaw = typeof row.action === 'string' ? row.action : 'blocked';
+  const action: HaLoopPreviewAction =
+    actionRaw === 'adopt' || actionRaw === 'create' || actionRaw === 'blocked' ? actionRaw : 'blocked';
+  const durationsRaw = Array.isArray(row.durationsUsed) ? row.durationsUsed : [];
+  const durationsUsed: SessionHaLoopPreview['durationsUsed'] = [];
+  for (const item of durationsRaw) {
+    if (!item || typeof item !== 'object') continue;
+    const d = item as Record<string, unknown>;
+    if (typeof d.showId !== 'string' || typeof d.durationSeconds !== 'number') continue;
+    durationsUsed.push({
+      showId: d.showId,
+      durationSeconds: d.durationSeconds,
+      source: toOptionalString(d.source),
+    });
+  }
+  return {
+    action,
+    configId: typeof row.configId === 'string' ? row.configId : row.configId === null ? null : undefined,
+    entityId: typeof row.entityId === 'string' ? row.entityId : row.entityId === null ? null : undefined,
+    alias: typeof row.alias === 'string' ? row.alias : row.alias === null ? null : undefined,
+    expectSha256: typeof row.expectSha256 === 'string' && row.expectSha256 ? row.expectSha256 : 'absent',
+    drift: row.drift === true,
+    backupNeeded: row.backupNeeded === true,
+    writable: row.writable === true,
+    generatedConfig: isUsableBody(row.generatedConfig)
+      ? (row.generatedConfig as Record<string, unknown>)
+      : row.generatedConfig === null
+        ? null
+        : undefined,
+    vocabularyNotes: toStringArray(row.vocabularyNotes),
+    durationsUsed,
+    warnings: toStringArray(row.warnings),
+    message: toOptionalString(row.message),
+  };
+};
+
+const parseHaLoopApplyResponse = (data: unknown): SessionHaLoopApplyResponse => {
+  if (!isUsableBody(data)) {
+    return { ok: false, warnings: [], message: 'Unexpected apply response.' };
+  }
+  const row = data as Record<string, unknown>;
+  return {
+    ok: row.ok === true,
+    configId: typeof row.configId === 'string' ? row.configId : row.configId === null ? null : undefined,
+    entityId: typeof row.entityId === 'string' ? row.entityId : row.entityId === null ? null : undefined,
+    alias: typeof row.alias === 'string' ? row.alias : row.alias === null ? null : undefined,
+    lastWrittenSha256:
+      typeof row.lastWrittenSha256 === 'string'
+        ? row.lastWrittenSha256
+        : row.lastWrittenSha256 === null
+          ? null
+          : undefined,
+    loopMode: row.loopMode === 'ha_automation' || row.loopMode === 'mqtt_publisher' ? row.loopMode : undefined,
+    schedule: isUsableBody(row.schedule) ? parseSchedulePayload(row.schedule) : undefined,
+    warnings: toStringArray(row.warnings),
+    message: toOptionalString(row.message),
+  };
+};
+
+const parseHaLoopBackupMeta = (item: unknown): SessionHaLoopBackupMeta | null => {
+  if (!item || typeof item !== 'object') return null;
+  const row = item as Record<string, unknown>;
+  // Prefer frozen `backupId`; accept `id` if a backend stub uses that key.
+  const backupId =
+    typeof row.backupId === 'string' && row.backupId
+      ? row.backupId
+      : typeof row.id === 'string' && row.id
+        ? row.id
+        : null;
+  if (!backupId) return null;
+  return {
+    backupId,
+    configId: typeof row.configId === 'string' ? row.configId : row.configId === null ? null : undefined,
+    alias: typeof row.alias === 'string' ? row.alias : row.alias === null ? null : undefined,
+    sha256: typeof row.sha256 === 'string' ? row.sha256 : row.sha256 === null ? null : undefined,
+    savedAt: typeof row.savedAt === 'string' ? row.savedAt : row.savedAt === null ? null : undefined,
+  };
+};
+
+const parseHaLoopRestoreResponse = (data: unknown): SessionHaLoopRestoreResponse => {
+  if (!isUsableBody(data)) {
+    return { ok: false, warnings: [], message: 'Unexpected restore response.' };
+  }
+  const row = data as Record<string, unknown>;
+  return {
+    ok: row.ok === true,
+    configId: typeof row.configId === 'string' ? row.configId : row.configId === null ? null : undefined,
+    lastWrittenSha256:
+      typeof row.lastWrittenSha256 === 'string'
+        ? row.lastWrittenSha256
+        : row.lastWrittenSha256 === null
+          ? null
+          : undefined,
+    schedule: isUsableBody(row.schedule) ? parseSchedulePayload(row.schedule) : undefined,
+    warnings: toStringArray(row.warnings),
+    message: toOptionalString(row.message),
+  };
+};
+
 export const fetchSessionSchedule = async (): Promise<SessionSchedule> => {
   if (!SESSION_MODE || BASE === '') throw new Error('HACLS session mode is not available in this build.');
-  const empty: SessionSchedule = { version: 1, enabled: false, playlist: [], forceOutsideWindow: false };
+  const empty = emptySchedule();
   try {
     const { data } = await api.get('/hacls/schedule');
     return parseSchedulePayload(data, empty);
@@ -534,19 +763,27 @@ export const fetchSessionSchedule = async (): Promise<SessionSchedule> => {
   }
 };
 
-export const putSessionSchedule = async (schedule: SessionSchedule): Promise<SessionSchedule> => {
+export interface PutSessionScheduleOptions {
+  /** Required by BE when `loopMode` actually changes (409 without it). */
+  confirmLoopMode?: boolean;
+}
+
+export const putSessionSchedule = async (
+  schedule: SessionSchedule,
+  options?: PutSessionScheduleOptions
+): Promise<SessionSchedule> => {
   if (!SESSION_MODE || BASE === '') throw new Error('HACLS session mode is not available in this build.');
   try {
-    const { data } = await api.put('/hacls/schedule', {
+    const body: Record<string, unknown> = {
       version: schedule.version,
       enabled: schedule.enabled,
       playlist: schedule.playlist,
       forceOutsideWindow: schedule.forceOutsideWindow,
-    });
-    if (isUsableBody(data)) {
-      return parseSchedulePayload(data, schedule);
-    }
-    return schedule;
+      loopMode: schedule.loopMode,
+      ...(options?.confirmLoopMode ? { confirmLoopMode: true } : {}),
+    };
+    const { data } = await api.put('/hacls/schedule', body);
+    return isUsableBody(data) ? parseSchedulePayload(data, schedule) : schedule;
   } catch (err: unknown) {
     if (isSessionNotFound(err)) throw new Error('Schedule API is not available yet (404).');
     throw new Error(axiosMessage(err, 'Could not save the schedule.'));
@@ -570,6 +807,70 @@ export const postSessionScheduleStop = async (): Promise<void> => {
   } catch (err: unknown) {
     if (isSessionNotFound(err)) throw new Error('Schedule stop API is not available yet (404).');
     throw new Error(axiosMessage(err, 'Could not stop the schedule.'));
+  }
+};
+
+/** `GET /api/hacls/schedule/ha-loop/preview` — resolve adopt/create; no writes. */
+export const fetchSessionHaLoopPreview = async (): Promise<SessionHaLoopPreview> => {
+  if (!SESSION_MODE || BASE === '') throw new Error('HACLS session mode is not available in this build.');
+  try {
+    const { data } = await api.get('/hacls/schedule/ha-loop/preview');
+    return parseHaLoopPreview(data);
+  } catch (err: unknown) {
+    if (isSessionNotFound(err)) {
+      throw new Error('HA loop preview API is not available yet (404).');
+    }
+    throw new Error(axiosMessage(err, 'Could not preview the HA playlist loop.'));
+  }
+};
+
+/** `POST /api/hacls/schedule/ha-loop/apply` — backup → write → set loopMode / fingerprint. */
+export const postSessionHaLoopApply = async (
+  body: SessionHaLoopApplyRequest
+): Promise<SessionHaLoopApplyResponse> => {
+  if (!SESSION_MODE || BASE === '') throw new Error('HACLS session mode is not available in this build.');
+  try {
+    const { data } = await api.post('/hacls/schedule/ha-loop/apply', body);
+    return parseHaLoopApplyResponse(data);
+  } catch (err: unknown) {
+    if (isSessionNotFound(err)) throw new Error('HA loop apply API is not available yet (404).');
+    throw new Error(axiosMessage(err, 'Could not apply the HA playlist loop.'));
+  }
+};
+
+/** `GET /api/hacls/schedule/ha-loop/backups` — metadata list (no full dumps). */
+export const fetchSessionHaLoopBackups = async (): Promise<SessionHaLoopBackupMeta[]> => {
+  if (!SESSION_MODE || BASE === '') throw new Error('HACLS session mode is not available in this build.');
+  try {
+    const { data } = await api.get('/hacls/schedule/ha-loop/backups');
+    const list = Array.isArray(data)
+      ? data
+      : isUsableBody(data) && Array.isArray((data as { backups?: unknown }).backups)
+        ? ((data as { backups: unknown[] }).backups)
+        : [];
+    const out: SessionHaLoopBackupMeta[] = [];
+    for (const item of list) {
+      const meta = parseHaLoopBackupMeta(item);
+      if (meta) out.push(meta);
+    }
+    return out;
+  } catch (err: unknown) {
+    if (isSessionNotFound(err)) return [];
+    throw new Error(axiosMessage(err, 'Could not list HA loop backups.'));
+  }
+};
+
+/** `POST /api/hacls/schedule/ha-loop/restore` — restore a listed backup with expectSha guards. */
+export const postSessionHaLoopRestore = async (
+  body: SessionHaLoopRestoreRequest
+): Promise<SessionHaLoopRestoreResponse> => {
+  if (!SESSION_MODE || BASE === '') throw new Error('HACLS session mode is not available in this build.');
+  try {
+    const { data } = await api.post('/hacls/schedule/ha-loop/restore', body);
+    return parseHaLoopRestoreResponse(data);
+  } catch (err: unknown) {
+    if (isSessionNotFound(err)) throw new Error('HA loop restore API is not available yet (404).');
+    throw new Error(axiosMessage(err, 'Could not restore the HA playlist loop backup.'));
   }
 };
 

@@ -40,6 +40,15 @@ from .library import (
     async_put_mappings,
     async_put_show,
 )
+from .ha_playlist_loop import (
+    HaPlaylistLoopConflict,
+    HaPlaylistLoopError,
+    async_apply,
+    async_ha_loop_status,
+    async_list_backups,
+    async_preview,
+    async_restore,
+)
 from .legacy_import import LegacyImportError, async_detect_legacy, async_import_legacy
 from .packs import async_list_packs
 from .public_access import audio_allowed, settings_audio_serving
@@ -653,9 +662,13 @@ class HaclsScheduleView(HomeAssistantView):
             raise web.HTTPServiceUnavailable(text="HACLS schedule is not ready")
         data = service.get_schedule()
         snap = service.snapshot()
+        settings = await async_load_settings(hass)
+        loop_info = await async_ha_loop_status(hass, data, settings)
         return self.json(
             {
                 **data,
+                "loopMode": data.get("loopMode") or "mqtt_publisher",
+                "haLoop": loop_info,
                 "status": {
                     "state": snap.state,
                     "window_active": snap.window_active,
@@ -681,8 +694,22 @@ class HaclsScheduleView(HomeAssistantView):
             normalized = validate_schedule_body(body)
         except ScheduleError as err:
             raise web.HTTPBadRequest(text=str(err)) from err
-        saved = await service.async_save_schedule(normalized)
-        return self.json(saved)
+        # Pass through non-persisted mode-switch confirm flag.
+        if isinstance(body, dict) and body.get("confirmLoopMode"):
+            normalized = {**normalized, "confirmLoopMode": True}
+        try:
+            saved = await service.async_save_schedule(normalized)
+        except ScheduleError as err:
+            # Mode-switch / dual-fire preconditions → 409.
+            raise web.HTTPConflict(text=str(err)) from err
+        settings = await async_load_settings(hass)
+        return self.json(
+            {
+                **saved,
+                "loopMode": saved.get("loopMode") or "mqtt_publisher",
+                "haLoop": await async_ha_loop_status(hass, saved, settings),
+            }
+        )
 
 
 class HaclsScheduleStartView(HomeAssistantView):
@@ -708,7 +735,10 @@ class HaclsScheduleStartView(HomeAssistantView):
                 force = request.query.get("force") in ("1", "true", "yes")
         else:
             force = request.query.get("force") in ("1", "true", "yes")
-        result = await service.async_start(force=force)
+        try:
+            result = await service.async_start(force=force)
+        except ScheduleError as err:
+            raise web.HTTPConflict(text=str(err)) from err
         return self.json(result)
 
 
@@ -726,6 +756,94 @@ class HaclsScheduleStopView(HomeAssistantView):
         if service is None:
             raise web.HTTPServiceUnavailable(text="HACLS schedule is not ready")
         return self.json(await service.async_stop())
+
+
+class HaclsHaLoopPreviewView(HomeAssistantView):
+    """GET preview of generated HA playlist-loop automation (no writes)."""
+
+    url = "/api/hacls/schedule/ha-loop/preview"
+    name = "hacls:schedule_ha_loop_preview"
+    requires_auth = True
+
+    async def get(self, request: web.Request) -> web.Response:  # noqa: N802
+        _assert_admin(request)
+        hass: HomeAssistant = request.app["hass"]
+        try:
+            result = await async_preview(hass, _hacls_entry(hass))
+        except HaPlaylistLoopConflict as err:
+            raise web.HTTPConflict(text=str(err)) from err
+        except HaPlaylistLoopError as err:
+            raise web.HTTPBadRequest(text=str(err)) from err
+        return self.json(result)
+
+
+class HaclsHaLoopApplyView(HomeAssistantView):
+    """POST apply generated HA playlist-loop automation."""
+
+    url = "/api/hacls/schedule/ha-loop/apply"
+    name = "hacls:schedule_ha_loop_apply"
+    requires_auth = True
+
+    async def post(self, request: web.Request) -> web.Response:  # noqa: N802
+        _assert_admin(request)
+        hass: HomeAssistant = request.app["hass"]
+        try:
+            body = await request.json()
+        except Exception as err:
+            raise web.HTTPBadRequest(text="Expected a JSON object") from err
+        if not isinstance(body, dict):
+            raise web.HTTPBadRequest(text="Expected a JSON object")
+        try:
+            result = await async_apply(hass, _hacls_entry(hass), body)
+        except HaPlaylistLoopConflict as err:
+            raise web.HTTPConflict(text=str(err)) from err
+        except HaPlaylistLoopError as err:
+            raise web.HTTPBadRequest(text=str(err)) from err
+        except ScheduleError as err:
+            raise web.HTTPConflict(text=str(err)) from err
+        return self.json(result)
+
+
+class HaclsHaLoopBackupsView(HomeAssistantView):
+    """GET list of playlist-loop backups (metadata only)."""
+
+    url = "/api/hacls/schedule/ha-loop/backups"
+    name = "hacls:schedule_ha_loop_backups"
+    requires_auth = True
+
+    async def get(self, request: web.Request) -> web.Response:  # noqa: N802
+        _assert_admin(request)
+        hass: HomeAssistant = request.app["hass"]
+        try:
+            result = await async_list_backups(hass)
+        except HaPlaylistLoopError as err:
+            raise web.HTTPBadRequest(text=str(err)) from err
+        return self.json(result)
+
+
+class HaclsHaLoopRestoreView(HomeAssistantView):
+    """POST restore playlist-loop automation from a backup."""
+
+    url = "/api/hacls/schedule/ha-loop/restore"
+    name = "hacls:schedule_ha_loop_restore"
+    requires_auth = True
+
+    async def post(self, request: web.Request) -> web.Response:  # noqa: N802
+        _assert_admin(request)
+        hass: HomeAssistant = request.app["hass"]
+        try:
+            body = await request.json()
+        except Exception as err:
+            raise web.HTTPBadRequest(text="Expected a JSON object") from err
+        if not isinstance(body, dict):
+            raise web.HTTPBadRequest(text="Expected a JSON object")
+        try:
+            result = await async_restore(hass, _hacls_entry(hass), body)
+        except HaPlaylistLoopConflict as err:
+            raise web.HTTPConflict(text=str(err)) from err
+        except HaPlaylistLoopError as err:
+            raise web.HTTPBadRequest(text=str(err)) from err
+        return self.json(result)
 
 
 class HaclsPacksView(HomeAssistantView):
@@ -804,6 +922,10 @@ def async_register_views(hass: HomeAssistant) -> None:
         HaclsScheduleView,
         HaclsScheduleStartView,
         HaclsScheduleStopView,
+        HaclsHaLoopPreviewView,
+        HaclsHaLoopApplyView,
+        HaclsHaLoopBackupsView,
+        HaclsHaLoopRestoreView,
         HaclsPacksView,
         HaclsLegacyDetectView,
         HaclsLegacyImportView,

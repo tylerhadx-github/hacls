@@ -274,6 +274,11 @@ const describeGroup = (group: GroupedShow): string => {
 
 const readHaConfigured = (): boolean => {
   const config = homeAssistantService.loadConfigFromStorage();
+  // Session mode (HACLS panel) has empty url/token on purpose — the browser already has HA login.
+  if (config?.session === true) {
+    homeAssistantService.initializeSession();
+    return true;
+  }
   const ok = !!config?.url && !!config?.token;
   if (ok && config) homeAssistantService.initialize(config);
   return ok;

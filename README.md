@@ -23,7 +23,7 @@
 
 HACLS turns a song and a few lights into a timed, music-synced light show. Place your lights on a 3D model of your house, let the Director pick colors and effects for the music, preview it, and export it to Home Assistant. Because it runs **inside** Home Assistant, you can use any light or switch entity HA already knows — not only a short vendor list. It still prefers your local network over any vendor cloud when a local path exists, so a show keeps running when the internet does not.
 
-> **Status: 0.6.3, early.** Sidebar tabs cover Designer, Live House, Library, Schedule, and Settings. Song analysis, now-playing, HA library storage, in-package public page, house packs, and the MQTT playlist loop live in the integration. Read [Current limitations](#current-limitations) before you install.
+> **Status: 0.6.4, early.** Sidebar tabs cover Designer, Live House, Library, Schedule, and Settings. Song analysis, now-playing, HA library storage, in-package public page, house packs, and the MQTT playlist loop live in the integration. Read [Current limitations](#current-limitations) before you install.
 
 <p align="center">
   <img src="https://raw.githubusercontent.com/tylerhadx-github/hacls/main/docs/assets/designer-3d-house.png" alt="The HACLS Designer showing the 3D house at night" width="360">
@@ -132,7 +132,7 @@ Be aware of these before you rely on it:
 - **The Designer's HA connection** inside the HACLS panel uses your existing Home Assistant login through same-origin authenticated views, so no token is stored. Running the Designer standalone (Docker, or a dev server) still asks for a pasted long-lived token.
 - **Now-playing and schedule** live in the integration (MQTT via Home Assistant's broker client). Map payloads in `config/hacls/song-mappings.json`. **Do not** enable `switch.hacls_schedule` while an old Home Assistant playlist-loop automation is still on — both would publish play payloads.
 - **Legacy HA import (0.6.3):** Schedule can detect an existing Christmas playlist (loop, index helper, per-song automations) and import library stubs + playlist order. It does not rewrite `scripts.yaml` or disable your HA automations; imported shows are stubs until you open/edit them in the Designer.
-- **House packs:** default is a Midwestern ranch (2-car); also split-level, 1-car ranch, two-story, Cape Cod, and Craftsman (pick in Settings).
+- **House packs:** default is the original split-level (2-car); also Midwest ranch (2-car), 1-car ranch, two-story, Cape Cod, and Craftsman (pick in Settings).
 - **Docker `playlist-player`:** optional legacy visitor stack; retire it only after the in-package public page works for your install.
 - Tested only against Home Assistant 2026.12 in a scratch container. No automated tests cover the integration yet.
 
@@ -160,7 +160,7 @@ A later option is driving some fixtures with direct `hass` service calls from th
 - [x] Public visitor page + audio streaming inside the integration (`/hacls_static/public/`, audioServing policy)
 - [x] Show schedule / playlist loop managed from HACLS (`switch.hacls_schedule`; disable any old HA loop automation when enabling)
 - [x] Detect/import existing HA playlist setup into Library + Schedule (0.6.3 stubs; HA automations left intact)
-- [x] More house styles (default Midwest ranch 2-car; also 1-car ranch, split-level, two-story, Cape Cod, Craftsman)
+- [x] More house styles (default split-level 2-car; also Midwest ranch, 1-car ranch, two-story, Cape Cod, Craftsman)
 - [x] Live House tab: Three.js house that mirrors live smart-device state (session auth)
 - [x] Show install wizard (config flow + panel checklist); Lovelace iframe docs for `?view=preview3d`
 - [ ] Retire Docker `playlist-player` after in-package public page is confirmed on a live install ([cutover checklist](docs/public-page-cutover.md))

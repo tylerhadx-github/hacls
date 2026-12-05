@@ -26,13 +26,19 @@ export interface HousePackSummary {
   garageSideDefault: 'left' | 'right';
 }
 
-/** Default favors the common Midwestern Christmas-lights silhouette. */
-export const DEFAULT_HOUSE_PACK_ID = 'ranch_2car';
+/** Default remains the original split-level house. */
+export const DEFAULT_HOUSE_PACK_ID = 'split_level_2car';
 
 const PACK_STORAGE_KEY = 'hacls_house_pack_id';
 
 /** Bundled fallbacks when GET /api/hacls/packs is unavailable. */
 export const BUNDLED_HOUSE_PACKS: HousePackSummary[] = [
+  {
+    id: 'split_level_2car',
+    name: 'Split-level, 2-car garage',
+    meshProfile: 'split_level',
+    garageSideDefault: 'right',
+  },
   {
     id: 'ranch_2car',
     name: 'Midwest ranch, 2-car garage',
@@ -43,12 +49,6 @@ export const BUNDLED_HOUSE_PACKS: HousePackSummary[] = [
     id: 'ranch_1car',
     name: 'Ranch, 1-car garage',
     meshProfile: 'ranch',
-    garageSideDefault: 'right',
-  },
-  {
-    id: 'split_level_2car',
-    name: 'Split-level, 2-car garage',
-    meshProfile: 'split_level',
     garageSideDefault: 'right',
   },
   {

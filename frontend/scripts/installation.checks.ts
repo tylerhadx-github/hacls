@@ -92,14 +92,15 @@ test('settings modules run in plain Node with no browser globals', () => {
 
 // --- settings: the example and positive cases ---------------------------------------------------
 
-test('the example file validates and keeps this house values', () => {
+test('the example file validates with placeholder automation ids', () => {
   assert.deepEqual(houseSettings.showWindow.start, { mode: 'sunset', offsetMinutes: 0 })
   assert.equal(houseSettings.showWindow.end, '22:00:00')
   assert.equal(houseSettings.timeZone, 'ha')
   assert.equal(houseSettings.mqtt.playTopic, 'christmas/lights/play')
   assert.equal(houseSettings.playlistIndexEntity, 'input_number.christmas_playlist_index')
-  assert.equal(houseSettings.playlistLoop.id, '1764476524918')
-  assert.equal(houseSettings.offAutomation?.id, '1764384920885')
+  assert.equal(houseSettings.playlistLoop.id, '')
+  assert.equal(houseSettings.playlistLoop.alias, 'Christmas Playlist Loop')
+  assert.equal(houseSettings.offAutomation, undefined) // empty id+alias means not configured
   assert.equal(houseSettings.gapSeconds, 5)
   assert.equal(houseSettings.scriptPrefix, 'light_show_')
   assert.equal(houseSettings.songDelete, 'off')
@@ -260,7 +261,7 @@ test('a local override wins per section and merges one level deep', () => {
   assert.ok(result.ok, result.ok ? '' : result.errors.join('; '))
   if (!result.ok) return
   const s = result.settings
-  assert.deepEqual(s.playlistLoop, { id: '1700000000000', alias: '' }) // replaced whole: this house's alias is not kept
+  assert.deepEqual(s.playlistLoop, { id: '1700000000000', alias: '' }) // replaced whole: example alias is not kept
   assert.deepEqual(s.showWindow.start, { mode: 'clock', time: '17:30:00' }) // replaced whole, no leftover offset
   assert.equal(s.showWindow.end, '23:00:00')
   assert.equal(s.showWindow.guardLeadMinutes, 15) // kept from example
@@ -275,7 +276,7 @@ test('a local override wins per section and merges one level deep', () => {
 test('playlistLoop and offAutomation in the local file replace the example object entirely', () => {
   const alias = buildInstallation(example(), { playlistLoop: { alias: 'Their Loop' } })
   assert.ok(alias.ok, alias.ok ? '' : alias.errors.join('; '))
-  if (alias.ok) assert.deepEqual(alias.settings.playlistLoop, { id: '', alias: 'Their Loop' }) // not this house's id
+  if (alias.ok) assert.deepEqual(alias.settings.playlistLoop, { id: '', alias: 'Their Loop' })
   const off = buildInstallation(example(), { offAutomation: { alias: 'Their Off' } })
   assert.ok(off.ok)
   if (off.ok) assert.deepEqual(off.settings.offAutomation, { id: '', alias: 'Their Off' })
@@ -382,7 +383,7 @@ const house = (now: string, extra: Partial<{ zone: string | null; sun: string | 
     sunNextSetting: extra.sun === undefined ? SUNSET_DEC : extra.sun,
   })
 
-test('this house: sunset +0 to 22:00 (Dec, MST)', () => {
+test('example window: sunset +0 to 22:00 (Dec, America/Denver)', () => {
   const w = house('2026-12-03T03:00:00Z') // 20:00 local
   assert.equal(w.status, 'inside')
   assert.equal(w.startKnown, true)

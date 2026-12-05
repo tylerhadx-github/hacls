@@ -18,7 +18,7 @@
 
 HACLS turns a song and a few lights into a timed, music-synced light show. Place your lights on a 3D model of your house, let the Director pick colors and effects for the music, preview it, and export it to Home Assistant. It prefers your local network over any vendor cloud, so a show keeps running when the internet does not.
 
-> **Status: 0.3.0, early.** The Home Assistant sidebar panel has **Designer** and **Live House** tabs. The playlist player, the public now-playing page and the setup wizards still run as the Docker apps in this repo and are moving into the integration. Read [Current limitations](#current-limitations) before you install.
+> **Status: 0.3.1, early.** The Home Assistant sidebar panel has **Designer** and **Live House** tabs. The playlist player, the public now-playing page and the setup wizards still run as the Docker apps in this repo and are moving into the integration. Read [Current limitations](#current-limitations) before you install.
 
 <p align="center">
   <img src="https://raw.githubusercontent.com/tylerhadx-github/hacls/main/docs/assets/designer-3d-house.png" alt="The HACLS Designer showing the 3D house at night" width="360">
@@ -112,7 +112,7 @@ Two things to know:
 
 Be aware of these before you rely on it:
 
-- **Song analysis is not in the integration yet.** Analyzing a new audio file needs the .NET analyzer from this repo (`docker compose up` in the repo root, port 5000). Browser-side analysis is on the roadmap. Until then, the sidebar Designer can configure lights, import and edit saved shows and scripts, and export, but cannot analyze a new song by itself.
+- **Song analysis runs in the browser** (a TypeScript port of the .NET analyzer). Upload an MP3, WAV, M4A, or AAC in the Designer; no separate analyzer container is required for the HACS panel. FLAC depends on the browser. The .NET analyzer remains available for standalone Docker / parity checks.
 - **The Designer's HA connection** inside the HACLS panel uses your existing Home Assistant login through same-origin authenticated views, so no token is stored. Running the Designer standalone (Docker, or a dev server) still asks for a pasted long-lived token.
 - **The player and public page are Docker apps for now.** They are not installed by HACS. The page URL and access mode are recorded in the integration's settings, but the page itself still runs separately until the Python player lands.
 - **One house style.** The 3D house is a split-level with a 2-car garage. More styles are planned.
@@ -132,8 +132,8 @@ A show should not depend on a vendor cloud. HACLS prefers local control (LIFX LA
 
 - [x] Designer as a Home Assistant sidebar panel, installable with HACS
 - [x] Public page URL recorded in the integration entry (access mode + domain, plus a sensor)
+- [x] Browser-side beat analysis (ships in the Designer; no .NET sidecar for HACS)
 - [ ] Python player inside the integration (now-playing state, schedule, audio streaming)
-- [ ] Browser-side beat analysis
 - [ ] Public now-playing page with a 3D house, audio opt-in and a custom-domain wizard
 - [ ] More house styles and device packs
 - [x] Live House tab: Three.js house that mirrors live smart-device state (session auth)

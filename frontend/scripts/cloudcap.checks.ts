@@ -64,12 +64,12 @@ const buildHouseRig = (withCloudStripEntities = false): Light[] => {
     { id: 'h6176-2', name: 'H6176 2', entityId: 'light.h6176_2', type: LightType.GoveeStrip, position: { x: 100, y: 60 }, hasSegments: true, segmentCount: 10, supportedEffects: goveeScenes, ...stripExtra(2) },
     { id: 'h6176-3', name: 'H6176 3', entityId: 'light.h6176_3', type: LightType.GoveeStrip, position: { x: 160, y: 60 }, hasSegments: true, segmentCount: 10, supportedEffects: goveeScenes, ...stripExtra(3) },
     { id: 'h6175', name: 'H6175', entityId: 'light.h6175', type: LightType.GoveeStrip, position: { x: 220, y: 60 }, hasSegments: true, segmentCount: 10, supportedEffects: goveeScenes, ...stripExtra(4) },
-    { id: 'green-lamp', name: 'Green Lamp', entityId: 'light.green_lamp', type: LightType.LifxBulb, position: { x: 280, y: 80 }, supportedEffects: ['colorloop', 'pulse', 'morph', 'flame'] },
-    { id: 'downstairs', name: 'Downstairs Light', entityId: 'light.downstairs_light', type: LightType.GoveeBulb, position: { x: 340, y: 80 }, supportedEffects: goveeScenes },
-    { id: 'deer-lamp', name: 'Deer Lamp Light', entityId: 'light.deer_lamp_light', type: LightType.GoveeBulb, position: { x: 400, y: 80 }, supportedEffects: goveeScenes },
-    { id: 'den-lamp', name: 'Den Lamp Light', entityId: 'light.den_lamp_light', type: LightType.GoveeBulb, position: { x: 460, y: 80 }, supportedEffects: goveeScenes },
-    { id: 'switch-1', name: 'Switch 1', entityId: 'switch.switch_1', type: LightType.GeenioSocket, position: { x: 520, y: 120 } },
-    { id: 'switch-2', name: 'Switch 2', entityId: 'switch.switch_2', type: LightType.GeenioSocket, position: { x: 580, y: 120 } },
+    { id: 'entry-lamp', name: 'Entry Lamp', entityId: 'light.entry_lamp', type: LightType.LifxBulb, position: { x: 280, y: 80 }, supportedEffects: ['colorloop', 'pulse', 'morph', 'flame'] },
+    { id: 'porch-bulb', name: 'Porch Bulb', entityId: 'light.porch_bulb', type: LightType.GoveeBulb, position: { x: 340, y: 80 }, supportedEffects: goveeScenes },
+    { id: 'accent-a', name: 'Accent Bulb A', entityId: 'light.accent_bulb_a', type: LightType.GoveeBulb, position: { x: 400, y: 80 }, supportedEffects: goveeScenes },
+    { id: 'accent-b', name: 'Accent Bulb B', entityId: 'light.accent_bulb_b', type: LightType.GoveeBulb, position: { x: 460, y: 80 }, supportedEffects: goveeScenes },
+    { id: 'switch-1', name: 'Plug A', entityId: 'switch.plug_a', type: LightType.GeenioSocket, position: { x: 520, y: 120 } },
+    { id: 'switch-2', name: 'Plug B', entityId: 'switch.plug_b', type: LightType.GeenioSocket, position: { x: 580, y: 120 } },
   ]
 }
 
@@ -402,7 +402,7 @@ for (const song of [syntheticOstinato, syntheticShort]) {
     })
     denseLegacy.push({
       id: `leg_${++k}`,
-      lightId: 'den-lamp',
+      lightId: 'accent-b',
       startTime: t,
       endTime: t + 0.8,
       type: 'color' as Effect['type'],
@@ -512,10 +512,10 @@ for (const song of [syntheticOstinato, syntheticShort]) {
   const mmBulb: Light = {
     id: 'mm-bulb',
     name: 'Cloud Music Bulb',
-    entityId: 'light.den_lamp_light',
+    entityId: 'light.cloud_music_bulb',
     type: LightType.GoveeBulb,
     position: { x: 300, y: 80 },
-    musicModeEntityId: 'select.den_lamp_music_mode',
+    musicModeEntityId: 'select.cloud_music_bulb_music_mode',
     supportedMusicModes: ['Energic', 'Rhythm'],
   }
   const bulbMmCues: Effect[] = Array.from({ length: 6 }, (_, i) => ({
@@ -626,7 +626,7 @@ for (const song of [syntheticOstinato, syntheticShort]) {
     paletteLocked: false,
     variation: 1,
   })
-  const denInRepeat = rawUnequal.filter(e => e.lightId === 'den-lamp' && e.startTime >= 20 - 0.01 && e.startTime < 31.5)
+  const denInRepeat = rawUnequal.filter(e => e.lightId === 'accent-b' && e.startTime >= 20 - 0.01 && e.startTime < 31.5)
   check('I3: non-locked template replay (1.15x repeat) holds to end instead of spawning a fractional tail loop', denInRepeat.length === 1 && denInRepeat[0].endTime >= 31.4, `cues=${denInRepeat.length}, end=${denInRepeat[0]?.endTime}`)
 
   // IMPORTANT 5(b): buildLocked on short user-edited sections (< 6 s, e.g. 3 s sections) must enforce 6 s relay cap
@@ -642,7 +642,7 @@ for (const song of [syntheticOstinato, syntheticShort]) {
   assertWithinBudgets('I5b: Advent locked on 3s short sections', lockedMicro)
 
   // SUGGESTION 12: relay thinning must alternate ON/OFF instead of leaving plugs stuck ON for the whole song
-  const plug: Light = { id: 'p1', name: 'Plug 1', entityId: 'switch.switch_1', type: LightType.GeenioSocket, position: { x: 0, y: 0 } }
+  const plug: Light = { id: 'p1', name: 'Plug 1', entityId: 'switch.plug_a', type: LightType.GeenioSocket, position: { x: 0, y: 0 } }
   // Rapid 1 s ON / 1 s OFF toggles (like Dynamic): ON at 0, 2, 4, 6, 8... OFF at 1, 3, 5, 7, 9...
   // Without same-state deduping, keeping t=0 (ON) then t=6 (ON) then t=12 (ON) would leave the plug stuck ON forever!
   const rapidPlug: Effect[] = Array.from({ length: 30 }, (_, i) => ({

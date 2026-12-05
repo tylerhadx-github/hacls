@@ -7,7 +7,7 @@
  * Keeping this free of `three` lets stores and forms import it without pulling the
  * three.js vendor chunk into the main bundle. `houseModel3d.ts` re-exports everything here.
  *
- * Coordinate frame (metres, house-local, "garage on the right" baseline, matching the real house):
+ * Coordinate frame (metres, house-local, "garage on the right" baseline):
  *   +x = right when looking at the house from the street, +y = up, +z = toward the street.
  *   x < 0 is the two-story split-level wing, x > 0 the single-story garage + entry wing.
  * Flipping the garage side mirrors the whole layout, so anchors keep their meaning.
@@ -744,10 +744,10 @@ const preferredFirst = (preferred: string, order: string[]): string[] => [
   ...order.filter(id => id !== preferred)
 ];
 
-/** Plug socket 1 ("White tree of gondor"): the two front bushes and a bare tree. */
-const isBushSwitch = (key: string): boolean => /switch_1\b|socket_1\b|gondor/.test(key);
-/** Plug socket 2 ("Street Christmas Tree Lights"): the two trees by the street. */
-const isStreetTreeSwitch = (key: string): boolean => /switch_2\b|socket_2\b|street/.test(key);
+/** Plug whose name suggests front bushes (generic naming, not a specific install). */
+const isBushSwitch = (key: string): boolean => /\bbush|\bbushes\b|socket_1\b|plug_1\b/.test(key);
+/** Plug whose name suggests street / yard trees. */
+const isStreetTreeSwitch = (key: string): boolean => /\bstreet|yard.?tree|front.?tree|socket_2\b|plug_2\b/.test(key);
 
 /**
  * Items a freshly placed plug also runs. The bare tree on the bush plug is not a built-in item
@@ -775,7 +775,7 @@ const pickDefaultAnchorId = (light: Light, ctx: PlacementContext): string => {
   }
 
   // The windows are not smart lights, so no light is ever placed on them automatically.
-  // The yard lamp post holds a LIFX bulb ("Tall Lamp").
+  // Prefer the yard lamp post for bulbs named like a tall / post lamp.
   if (/\btall\b|lamp[_ ]?post|\bpost\b/.test(key) && !ctx.taken.has('yard_lamp_post')) return 'yard_lamp_post';
 
   if (isSwitchLight(light)) {
@@ -897,40 +897,11 @@ export const saveGarageSide = (side: GarageSide): void => {
   }
 };
 
-/** Entity IDs from lights.yml, used by the kiosk when the designer has no saved lights. */
-const DEFAULT_HOUSE_ENTITY_IDS = [
-  'light.h6175',
-  'light.h6176',
-  'light.h6176_2',
-  'light.h6176_3',
-  'light.tall_lamp',
-  'switch.switch_1',
-  'switch.switch_2'
-];
-
-export const buildDefaultHouseLights = (): Light[] =>
-  DEFAULT_HOUSE_ENTITY_IDS.map(entityId => {
-    const objectId = entityId.split('.')[1];
-    const isSwitch = entityId.startsWith('switch.');
-    const isStrip = /h617[56]/.test(entityId);
-    const light: Light = {
-      id: `default_${objectId}`,
-      name: objectId.replace(/_/g, ' '),
-      entityId,
-      type: isSwitch ? LightType.GeenioSocket : isStrip ? LightType.GoveeStrip : LightType.LifxBulb,
-      position: { x: 0, y: 0 },
-      hasSegments: isStrip,
-      segmentCount: isStrip ? DEFAULT_STRIP_SEGMENTS_3D : undefined
-    };
-    // the two plug sockets each run a pair of items
-    if (isSwitch) {
-      const primary = isBushSwitch(lightKey(light)) ? 'front_bushes_left' : 'front_yard_tree';
-      light.anchorId = primary;
-      const also = defaultAlsoAnchorIds(light, primary);
-      if (also.length > 0) light.alsoAnchorIds = also;
-    }
-    return light;
-  });
+/**
+ * No baked-in entity IDs: a public install has none until the user imports from HA.
+ * Demo mode still animates every house anchor without this list.
+ */
+export const buildDefaultHouseLights = (): Light[] => [];
 
 /** Form model shared by the Add Light / Edit Light dialogs and the selected-light panel. */
 export interface Placement3dForm {

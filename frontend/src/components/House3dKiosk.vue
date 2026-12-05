@@ -160,7 +160,7 @@ const usingDiscoveredLights = computed(
   () => lightsStore.lights.length === 0 && discoveredLights.value.length > 0
 );
 
-// Prefer designer-saved lights; else live HA discovery; else the known entity IDs from lights.yml.
+// Prefer designer-saved lights; else live HA discovery; else an empty list (demo still animates anchors).
 const kioskLights = computed(() => {
   if (lightsStore.lights.length > 0) return lightsStore.lights;
   if (discoveredLights.value.length > 0) return discoveredLights.value;

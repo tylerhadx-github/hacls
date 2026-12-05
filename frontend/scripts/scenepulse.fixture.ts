@@ -94,12 +94,12 @@ export const buildRig = (opts: { music?: boolean; cloudScenes?: boolean; whiteSt
     { id: 'h6176-2', name: 'H6176 2', entityId: 'light.h6176_2', type: LightType.GoveeStrip, position: { x: 100, y: 60 }, hasSegments: true, segmentCount: 10, supportedEffects: goveeScenes, ...extra(2) },
     { id: 'h6176-3', name: 'H6176 3', entityId: 'light.h6176_3', type: LightType.GoveeStrip, position: { x: 160, y: 60 }, hasSegments: true, segmentCount: 10, supportedEffects: goveeScenes, ...extra(3) },
     { id: 'h6175', name: 'H6175', entityId: 'light.h6175', type: LightType.GoveeStrip, position: { x: 220, y: 60 }, hasSegments: true, segmentCount: 10, supportedEffects: goveeScenes, ...extra(4) },
-    { id: 'green-lamp', name: 'Green Lamp', entityId: 'light.green_lamp', type: LightType.LifxBulb, position: { x: 280, y: 80 }, supportedEffects: ['colorloop', 'pulse', 'morph', 'flame'] },
-    { id: 'downstairs', name: 'Downstairs Light', entityId: 'light.downstairs_light', type: LightType.GoveeBulb, position: { x: 340, y: 80 }, supportedEffects: goveeScenes },
-    { id: 'deer-lamp', name: 'Deer Lamp Light', entityId: 'light.deer_lamp_light', type: LightType.GoveeBulb, position: { x: 400, y: 80 }, supportedEffects: goveeScenes },
-    { id: 'cougar-lamp', name: 'Cougar Lamp Light', entityId: 'light.cougar_lamp_light', type: LightType.GoveeBulb, position: { x: 460, y: 80 }, supportedEffects: goveeScenes },
-    { id: 'switch-1', name: 'Switch 1', entityId: 'switch.switch_1', type: LightType.GeenioSocket, position: { x: 520, y: 120 } },
-    { id: 'switch-2', name: 'Switch 2', entityId: 'switch.switch_2', type: LightType.GeenioSocket, position: { x: 580, y: 120 } },
+    { id: 'entry-lamp', name: 'Entry Lamp', entityId: 'light.entry_lamp', type: LightType.LifxBulb, position: { x: 280, y: 80 }, supportedEffects: ['colorloop', 'pulse', 'morph', 'flame'] },
+    { id: 'porch-bulb', name: 'Porch Bulb', entityId: 'light.porch_bulb', type: LightType.GoveeBulb, position: { x: 340, y: 80 }, supportedEffects: goveeScenes },
+    { id: 'accent-a', name: 'Accent Bulb A', entityId: 'light.accent_bulb_a', type: LightType.GoveeBulb, position: { x: 400, y: 80 }, supportedEffects: goveeScenes },
+    { id: 'accent-b', name: 'Accent Bulb B', entityId: 'light.accent_bulb_b', type: LightType.GoveeBulb, position: { x: 460, y: 80 }, supportedEffects: goveeScenes },
+    { id: 'switch-1', name: 'Plug A', entityId: 'switch.plug_a', type: LightType.GeenioSocket, position: { x: 520, y: 120 } },
+    { id: 'switch-2', name: 'Plug B', entityId: 'switch.plug_b', type: LightType.GeenioSocket, position: { x: 580, y: 120 } },
     // a local white strip always has a plain colour cue: with it every section already has a pulse lane (nothing is "skipped only because of scenes")
     ...(whiteStrip ? [{ id: 'white-strip', name: 'White Strip', entityId: 'light.white_strip', type: LightType.GoveeStripWhite, position: { x: 640, y: 120 } } as Light] : []),
   ]

@@ -269,7 +269,7 @@
               <li>Click <strong>Save</strong></li>
               <li>Repeat for all light scripts</li>
             </ol>
-            <p class="tip"><strong>Tip:</strong> Make sure each script name matches exactly what's shown in the script (e.g., <code>{{ installation.scriptPrefix }}carol_of_the_bells_light_h6176</code>)</p>
+            <p class="tip"><strong>Tip:</strong> Make sure each script name matches exactly what's shown in the script (e.g., <code>{{ installation.scriptPrefix }}example_song_roof_strip</code>)</p>
           </div>
           
           <div class="warning-box">

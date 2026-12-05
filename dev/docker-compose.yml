@@ -11,5 +11,5 @@ services:
       - ./ha-config:/config
       - ../custom_components/hacls:/config/custom_components/hacls:ro
     environment:
-      - TZ=America/Denver
+      - TZ=UTC
     restart: "no"

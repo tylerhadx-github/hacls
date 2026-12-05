@@ -79,7 +79,8 @@ const inferType = (entityId: string, usedLifxService: boolean): LightType => {
   if (usedLifxService || id.includes('lifx')) return LightType.LifxBulb;
   if (/h617[56]|strip/i.test(id) || /h61\d{2}|h70\d{2}/.test(id)) return LightType.GoveeStrip;
   // Govee cloud bulbs: GoveeBulb keeps their cloud_iot 2-second pacing
-  if (/h6008|downstairs_light|deer_lamp_light|den_lamp_light|govee/i.test(id)) return LightType.GoveeBulb;
+  // h6008 is a Govee bulb model number; "govee" matches common entity naming.
+  if (/h6008|govee/i.test(id)) return LightType.GoveeBulb;
   return LightType.LifxBulb;
 };
 

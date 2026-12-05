@@ -4,7 +4,7 @@ import { ScriptConfigReadError } from './homeAssistantService';
 /**
  * Rules for reading script configs from Home Assistant (`GET /config/script/config/<id>`).
  *
- * Measured on the user's server: about 9 s per read. scripts.yaml is 3.7 MB and Home Assistant parses all of it
+ * Large installs: about 9 s per read when scripts.yaml is multi-MB and Home Assistant parses all of it
  * for every read, and serializes the reads behind a lock. A read the browser gives up on keeps running there. So:
  * read one script at a time, never abort a read to start another, stop at the first timeout (that read is still
  * running on Home Assistant), and keep new reads closed for a cooldown after one.

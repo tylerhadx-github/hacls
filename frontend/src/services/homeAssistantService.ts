@@ -147,7 +147,7 @@ export interface ReadOptions {
  * alongside the actual `light.*` — e.g. `switch.under_glow_lights_music_auto_color`
  * and a `*_gradient` switch. They are settings for a strip, not fixtures, so
  * they must not show up as addable lights/plugs. Real plugs
- * (`switch.switch_1`, `switch.switch_2`, `switch.chistmas_light_switch`)
+ * (`switch.plug_1`, `switch.tree_lights`, `switch.christmas_light_switch`)
  * do not end in these suffixes and stay visible.
  * A trailing `_<n>` covers Home Assistant's de-duplication suffix.
  */

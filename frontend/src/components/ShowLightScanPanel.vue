@@ -254,7 +254,7 @@ const scanAll = async () => {
   }
   const reads = Math.min(ids.length, SCAN_MAX_READS);
   const ok = confirm(
-    `Scan all ${reads} scripts?\n\nThis takes ${estimateReadTime(reads)} and loads Home Assistant: it re-reads its whole 3.7 MB scripts file for every script, one after another.\n\nDo not run it during a show (${describeShowWindow(installation)}). You can cancel, but a read already in progress still finishes on Home Assistant.`
+    `Scan all ${reads} scripts?\n\nThis takes ${estimateReadTime(reads)} and loads Home Assistant: it re-reads its whole scripts.yaml for every script, one after another (that file can be multi-MB on busy installs).\n\nDo not run it during a show (${describeShowWindow(installation)}). You can cancel, but a read already in progress still finishes on Home Assistant.`
   );
   if (ok) void runScan(ids, `all ${reads} scripts`);
 };

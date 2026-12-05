@@ -1,41 +1,10 @@
 {
-  "name": "Christmas Songs",
+  "name": "Sample Playlist",
   "songs": [
     {
-      "filename": "Carol_of_the_Bells.mp3",
-      "title": "Carol of the Bells",
-      "lightShowScript": "carol_of_the_bells"
-    },
-    {
-      "filename": "12_redneck_days.mp3",
-      "title": "Redneck 12 Days of Christmas",
-      "lightShowScript": "12_days_redneck"
-    },
-    {
-      "filename": "chicken_song.mp3",
-      "title": "Chicken Song",
-      "lightShowScript": "chicken_song"
-    },
-    {
-      "filename": "my_front_porch_looking_in.mp3",
-      "title": "My Front Porch Looking In",
-      "lightShowScript": "my_front_porch_looking_in"
-    },
-    {
-      "filename": "drink_swear_steal_and_lie.mp3",
-      "title": "Drink Swear Steal and Lie",
-      "lightShowScript": "drink_swear_steal_and_lie"
-    },
-    {
-      "filename": "start_an_f_16.mp3",
-      "title": "Start an F-16",
-      "lightShowScript": "start_an_f_16"
-    },
-    {
-      "filename": "thunderstruck.mp3",
-      "title": "Thunderstruck",
-      "lightShowScript": "thunderstruck"
+      "filename": "example_song.mp3",
+      "title": "Example Song",
+      "lightShowScript": "example_song"
     }
   ]
 }
-

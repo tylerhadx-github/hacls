@@ -1,7 +1,7 @@
 <template>
   <div class="app">
     <header class="app-header">
-      <h1>🎄 Haddix Christmas Light Show</h1>
+      <h1>🎄 Christmas Light Show</h1>
     </header>
 
     <main class="app-main">

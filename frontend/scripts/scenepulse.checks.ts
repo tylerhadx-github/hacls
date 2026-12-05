@@ -393,7 +393,7 @@ check('pulse: only the three scene strips switch (the LIFX lamp keeps its own ef
   const pulseCues = pulsePlan.effects.filter(e => !!e.parameters.pulseLock)
   const eligible = new Set(lightsInShow.filter(l => pulseEligibility(l).eligible).map(l => l.id))
   check('rules: only eligible, in-show lights have pulse cues (plugs, cloud-only lamps and the light switched out never pulse)', pulseCues.length > 0 && pulseCues.every(e => eligible.has(e.lightId)))
-  check('rules: plugs and cloud-only lamps have no pulse cue', rigScene.filter(l => ['switch-1', 'switch-2', 'downstairs', 'deer-lamp', 'cougar-lamp'].includes(l.id)).every(l => !pulsePlan.effects.some(e => e.lightId === l.id && e.parameters.pulseLock)))
+  check('rules: plugs and cloud-only lamps have no pulse cue', rigScene.filter(l => ['switch-1', 'switch-2', 'porch-bulb', 'accent-a', 'accent-b'].includes(l.id)).every(l => !pulsePlan.effects.some(e => e.lightId === l.id && e.parameters.pulseLock)))
   const byLight = new Map<string, Effect[]>()
   for (const e of pulsePlan.effects) byLight.set(e.lightId, [...(byLight.get(e.lightId) ?? []), e])
   check('rules: no light has overlapping cues (each strip is cut into pieces around its flashes)',

@@ -68,6 +68,7 @@ export function isDroppableSceneCue(effect: Effect): boolean {
     !(p.segmentPattern && p.segmentPattern !== SegmentPattern.None) &&
     !p.beatBlinkEnabled &&
     !p.noteChase &&
+    !p.colorWord &&
     !p.pulseLock &&
     !p.visualConcept &&
     !p.pulseSpeed &&

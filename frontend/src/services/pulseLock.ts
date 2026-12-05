@@ -542,6 +542,7 @@ function isPlainColorCue(effect: Effect): boolean {
     !p.effectTheme &&
     !p.beatBlinkEnabled &&
     !p.noteChase &&
+    !p.colorWord &&
     !p.pulseLock &&
     !p.visualConcept && // a visual concept's cue is never merged, trimmed or rewritten by a Pulse Lock budget step
     !p.pulseSpeed &&

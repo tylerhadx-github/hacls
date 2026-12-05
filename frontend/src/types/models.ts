@@ -383,6 +383,8 @@ export interface Effect {
     beatBlinkMode?: 'single' | 'group' | 'build'; // single light, group, or building up
     beatBlinkLights?: string[]; // which lights to blink
     noteChase?: boolean; // a note-chase cue: export keeps it and never turns it into a built-in effect window
+    /** A lyrics color-word cue (imported timings): export keeps it like a note-chase cue. */
+    colorWord?: boolean;
     // Pulse Lock cues (planShow's pulse post-pass): kept by the export like note-chase cues. `pulseFlash` marks the short
     // full-brightness flash on a detected note; the cue after it (pulseLock only) is the resting level it returns to.
     pulseLock?: boolean;

@@ -7,6 +7,7 @@ import { LIFX_PULSE_MODES, SegmentPattern, EffectTheme } from '../types/models'
 import { isFixtureMeshType, sanitizeUserAssets, type House3dAnchor } from './houseAnchors3d'
 import { sanitizeChaseMarkers, type NoteChaseMarker } from './noteChase'
 import { sanitizeTimingMarks, type TimingMark } from './timingImport'
+import { sanitizeLyricWords, type LyricWord } from './lyricsImport'
 import { sanitizeShowSections, type ShowSection } from './songStructure'
 import { sanitizeLightPulseBand } from './pulseBandRouting'
 import { isLegacyPulseLockSettings, sanitizePulseLockSettings, type PulseLockSettings } from './pulseLock'
@@ -34,6 +35,8 @@ export interface SavedShow {
   chaseMarkers?: NoteChaseMarker[];
   /** Imported MIDI/label/seconds timing used by the note chase. */
   timingMarks?: TimingMark[];
+  /** Imported word-timed lyrics for color-word cues (optional). */
+  lyricWords?: LyricWord[];
   /** Song sections the user edited (optional: without it the detected sections are used). */
   showSections?: ShowSection[];
   /** Pulse Lock settings (optional: shows saved before Pulse Lock load with it off). */
@@ -124,6 +127,7 @@ const sanitizeParameters = (value: unknown): Params => {
   if (typeof raw.state === 'boolean') p.state = raw.state;
   if (typeof raw.beatBlinkEnabled === 'boolean') p.beatBlinkEnabled = raw.beatBlinkEnabled;
   if (raw.noteChase === true) p.noteChase = true;
+  if (raw.colorWord === true) p.colorWord = true;
   if (raw.pulseLock === true) p.pulseLock = true;
   if (raw.pulseFlash === true) p.pulseFlash = true;
   if (raw.visualConcept === true) p.visualConcept = true; // kept, or a reloaded concept show would read as hand-edited and Pulse Lock would drive its lights
@@ -219,6 +223,7 @@ export const normalizeShow = (value: unknown): SavedShow => {
   }
   const chaseMarkers = sanitizeChaseMarkers(raw.chaseMarkers, analysisResult.duration);
   const timingMarks = sanitizeTimingMarks(raw.timingMarks);
+  const lyricWords = sanitizeLyricWords(raw.lyricWords, analysisResult.duration);
   const showSections = sanitizeShowSections(raw.showSections, analysisResult.duration);
   const pulseLock = raw.pulseLock === undefined ? undefined : sanitizePulseLockSettings(raw.pulseLock);
   const lastGenerated = raw.lastGenerated === undefined ? undefined : sanitizeGeneratedShowSnapshot(raw.lastGenerated);
@@ -239,6 +244,7 @@ export const normalizeShow = (value: unknown): SavedShow => {
     userAssets: userAssets.length > 0 ? userAssets : undefined,
     chaseMarkers: chaseMarkers.length > 0 ? chaseMarkers : undefined,
     timingMarks: timingMarks.length > 0 ? timingMarks : undefined,
+    lyricWords: lyricWords.length > 0 ? lyricWords : undefined,
     showSections: showSections.length > 0 ? showSections : undefined,
     pulseLock: pulseLock && !isLegacyPulseLockSettings(pulseLock) ? pulseLock : undefined,
     ...(visualConcept === 'piano_keys' ? { visualConcept } : {}),

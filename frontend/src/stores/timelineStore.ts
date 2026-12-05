@@ -75,6 +75,8 @@ import {
   type NoteChaseMarker
 } from '../services/noteChase';
 import { sanitizeTimingMarks, type TimingMark } from '../services/timingImport';
+import { sanitizeLyricWords, type LyricWord } from '../services/lyricsImport';
+import { applyColorWordCues, type ColorWordReport } from '../services/colorWordCues';
 import { loadSceneAllowlists, sanitizeSceneAllowlists, saveSceneAllowlists, withThemeAllowlist, type SceneAllowlists } from '../services/sceneAllowlist';
 import { cleanSceneNames } from '../services/stripScenes';
 
@@ -172,8 +174,12 @@ interface TimelineState {
   chaseMarkers: NoteChaseMarker[];
   /** Imported MIDI/label/seconds timing; the chase steps these notes when they fall inside a marker. */
   timingMarks: TimingMark[];
+  /** Imported word-timed lyrics for color-word cues (saved with the show). */
+  lyricWords: LyricWord[];
   /** What the last generation did for each marker (not saved). */
   chaseReports: ChaseMarkerReport[];
+  /** What the color-word pass did in the last generation (not saved). */
+  colorWordReport: ColorWordReport | null;
   /** Pulse Lock settings: saved inside each show file (on for a new session, peaks scope; a file with none loads off); used by the next generation. */
   pulseLock: PulseLockSettings;
   /** True once the user changed a Pulse Lock setting after the last load or new-song reset (not saved). See `pulseLockForNewSong`. */
@@ -251,7 +257,9 @@ export const useTimelineStore = defineStore('timeline', {
     sectionGrouping: new Map(),
     chaseMarkers: [],
     timingMarks: [],
+    lyricWords: [],
     chaseReports: [],
+    colorWordReport: null,
     pulseLock: { ...DEFAULT_PULSE_LOCK_SETTINGS },
     pulseLockEdited: false,
     pulseReport: null,
@@ -848,6 +856,11 @@ export const useTimelineStore = defineStore('timeline', {
       this.timingMarks = sanitizeTimingMarks(marks);
     },
 
+    setLyricWords(words: LyricWord[] | unknown) {
+      this.lyricWords = sanitizeLyricWords(words, useAudioStore().duration);
+      this.colorWordReport = null;
+    },
+
     /** Restore markers and imported timing from a saved show (validated; a show without them clears both). */
     setChaseData(markers: unknown, marks: unknown) {
       this.chaseMarkers = sanitizeChaseMarkers(markers, useAudioStore().duration);
@@ -858,7 +871,9 @@ export const useTimelineStore = defineStore('timeline', {
     clearChaseData() {
       this.chaseMarkers = [];
       this.timingMarks = [];
+      this.lyricWords = [];
       this.chaseReports = [];
+      this.colorWordReport = null;
     },
 
     /** Replace the timeline with a saved or imported show (counts as generated, so Step 3 keeps it). */
@@ -866,6 +881,7 @@ export const useTimelineStore = defineStore('timeline', {
       this.sectionPreview = null;
       this.pulseReport = null; // a loaded show was not generated here: no report for it
       this.conceptReport = null;
+      this.colorWordReport = null;
       this.lastGenerated = null; // caller restores saved snapshot afterwards when present
       this.directorChoice = null; // likewise: the loader restores a saved choice (setDirectorChoice) when the show has one
       this.effects = effects.map(e => ({ ...e, parameters: { ...e.parameters } }));
@@ -1012,6 +1028,19 @@ export const useTimelineStore = defineStore('timeline', {
           });
           this.effects = chase.effects;
           this.chaseReports = chase.reports;
+        }
+        // Color-word flashes last: sparse accents from imported lyrics (local-LAN RGB only).
+        if (this.lyricWords.length > 0) {
+          const colored = applyColorWordCues(this.effects, {
+            words: this.lyricWords,
+            lights,
+            songDuration: audioStore.duration,
+            newId: () => nextId('effect')
+          });
+          this.effects = colored.effects;
+          this.colorWordReport = colored.report;
+        } else {
+          this.colorWordReport = null;
         }
         finalize();
         return;

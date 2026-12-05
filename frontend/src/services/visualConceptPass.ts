@@ -199,6 +199,7 @@ const isPlainColourCue = (effect: Effect): boolean => {
     !p.effectTheme &&
     !p.beatBlinkEnabled &&
     !p.noteChase &&
+    !p.colorWord &&
     !p.pulseLock &&
     !p.visualConcept
   );
@@ -274,7 +275,7 @@ export const isOpeningWhiteAccent = (effect: Effect, sections: readonly TieredSe
 
 /** A colour cue of the planner's own (a plain colour or a scene), not one of the passes after it. */
 const isShownColourCue = (effect: Effect): boolean =>
-  effect.type === EffectType.Color && !!effect.parameters.color && !effect.parameters.visualConcept && !effect.parameters.pulseLock && !effect.parameters.noteChase;
+  effect.type === EffectType.Color && !!effect.parameters.color && !effect.parameters.visualConcept && !effect.parameters.pulseLock && !effect.parameters.noteChase && !effect.parameters.colorWord;
 
 /**
  * The palette colour each section shows, keyed by the section's INDEX (the pass hands the core one key per section, so a repeated

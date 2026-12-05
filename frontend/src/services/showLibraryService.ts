@@ -146,6 +146,7 @@ class ShowLibraryService {
       userAssets: userAssets.length > 0 ? userAssets : undefined,
       chaseMarkers: timelineStore.chaseMarkers.length > 0 ? timelineStore.chaseMarkers : undefined,
       timingMarks: timelineStore.timingMarks.length > 0 ? timelineStore.timingMarks : undefined,
+      lyricWords: timelineStore.lyricWords.length > 0 ? timelineStore.lyricWords : undefined,
       showSections: timelineStore.showSections ?? undefined,
       pulseLock: isLegacyPulseLockSettings(timelineStore.pulseLock) ? undefined : timelineStore.pulseLock,
       ...(timelineStore.visualConcept === 'off' ? {} : { visualConcept: timelineStore.visualConcept }), // omitted when off: older shows stay byte-identical
@@ -196,6 +197,7 @@ class ShowLibraryService {
     timelineStore.loadEffects(safe.effects.filter(e => lightIds.has(e.lightId)), safe.globalEffects);
     // after the analysis is loaded: marker bounds depend on the song length. A show without markers clears them.
     timelineStore.setChaseData(safe.chaseMarkers, safe.timingMarks);
+    timelineStore.setLyricWords(safe.lyricWords ?? []);
     timelineStore.setShowSections(safe.showSections);
     timelineStore.setPulseLockSettings(safe.pulseLock); // a show file without stored settings is an old show: it loads with Pulse Lock off (only a new session starts with the default, on)
     timelineStore.setLastGenerated(safe.lastGenerated, true);

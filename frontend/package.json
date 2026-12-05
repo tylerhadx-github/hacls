@@ -26,6 +26,7 @@
     "check:cloudcap": "node scripts/check-installation.mjs scripts/cloudcap.checks.ts",
     "check:scenepulse": "node scripts/check-installation.mjs scripts/scenepulse.checks.ts",
     "check:concepts": "node scripts/check-installation.mjs scripts/concepts.checks.ts",
+    "check:lyrics": "node scripts/check-installation.mjs scripts/lyrics.checks.ts",
     "check:backendpitch": "node scripts/backend-pitch.check.mjs"
   },
   "dependencies": {

@@ -72,7 +72,10 @@ export interface TwoLaneScripts {
 
 /** A cue that must survive the significance filter and never become a built-in effect window (note chase, pulse lock, visual concept). */
 const isProtectedCue = (effect: Effect): boolean =>
-  !!effect.parameters.noteChase || !!(effect.parameters as { pulseLock?: boolean }).pulseLock || !!effect.parameters.visualConcept;
+  !!effect.parameters.noteChase
+  || !!effect.parameters.colorWord
+  || !!(effect.parameters as { pulseLock?: boolean }).pulseLock
+  || !!effect.parameters.visualConcept;
 
 interface ParsedCall {
   service: string;

@@ -320,6 +320,7 @@ class HomeAssistantService {
           attributes: {
             friendly_name: entity.name,
             ...(entity.brightness !== null ? { brightness: entity.brightness } : {}),
+            ...(entity.rgb_color ? { rgb_color: entity.rgb_color } : {}),
           },
           last_changed: entity.last_changed,
           last_updated: entity.last_changed,

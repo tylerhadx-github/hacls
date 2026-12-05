@@ -18,7 +18,7 @@
 
 HACLS turns a song and a few lights into a timed, music-synced light show. Place your lights on a 3D model of your house, let the Director pick colors and effects for the music, preview it, and export it to Home Assistant. It prefers your local network over any vendor cloud, so a show keeps running when the internet does not.
 
-> **Status: 0.1.0, early.** This first release puts the Designer in your Home Assistant sidebar. The playlist player, the public now-playing page and the setup wizards still run as the Docker apps in this repo and are moving into the integration. Read [Current limitations](#current-limitations) before you install.
+> **Status: 0.3.0, early.** The Home Assistant sidebar panel has **Designer** and **Live House** tabs. The playlist player, the public now-playing page and the setup wizards still run as the Docker apps in this repo and are moving into the integration. Read [Current limitations](#current-limitations) before you install.
 
 <p align="center">
   <img src="https://raw.githubusercontent.com/tylerhadx-github/hacls/main/docs/assets/designer-3d-house.png" alt="The HACLS Designer showing the 3D house at night" width="360">
@@ -42,7 +42,7 @@ HACLS turns a song and a few lights into a timed, music-synced light show. Place
 
 | | |
 | --- | --- |
-| **Sidebar Designer** | A HACLS entry in the Home Assistant sidebar, visible to administrators only. |
+| **Sidebar panel** | A HACLS entry in the Home Assistant sidebar (administrators only) with **Designer** and **Live House** tabs. Live House mirrors your lights on the 3D house over your HA login — no LAN iframe. |
 | **3D house** | A Three.js house at night with fixtures you click to place and assign: sconces, lamp post, bushes, trees, gutter strips. |
 | **Make my show** | The Director chooses colors, a lead effect and how busy the lights are for the song and your lights. It runs in your browser. |
 | **Timeline editor** | Beat-aligned effects you can edit, with a 2D and 3D preview. |
@@ -136,7 +136,8 @@ A show should not depend on a vendor cloud. HACLS prefers local control (LIFX LA
 - [ ] Browser-side beat analysis
 - [ ] Public now-playing page with a 3D house, audio opt-in and a custom-domain wizard
 - [ ] More house styles and device packs
-- [ ] Show install wizard, and a 3D panel and card inside Home Assistant
+- [x] Live House tab: Three.js house that mirrors live smart-device state (session auth)
+- [ ] Show install wizard, and a Lovelace 3D card inside Home Assistant
 
 ## Repository layout
 

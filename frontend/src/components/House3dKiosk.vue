@@ -1,5 +1,5 @@
 <template>
-  <div class="kiosk">
+  <div class="kiosk" :class="{ embedded }">
     <HousePreview3D
       ref="house"
       class="kiosk-scene"
@@ -42,7 +42,7 @@
           <button class="bar-button" :class="{ active: mode === 'live' }" @click="setMode('live')">Live HA State</button>
           <button class="bar-button" :class="{ active: mode === 'demo' }" @click="setMode('demo')">Demo Show Preview</button>
         </div>
-        <button class="bar-button" @click="showHaModal = true">⚙️ HA Connection</button>
+        <button v-if="!SESSION_MODE" class="bar-button" @click="showHaModal = true">⚙️ HA Connection</button>
       </template>
       <span class="status" :class="status.kind" :title="status.message">
         <span class="dot"></span>{{ status.short }}
@@ -69,6 +69,13 @@
       <div v-else-if="effectiveMode === 'live' && status.kind === 'error'" class="kiosk-banner error-banner" :class="{ 'with-np': showNowPlaying }">
         {{ status.message }} {{ liveStates ? 'Showing the last known state.' : 'Lights are shown off until it responds.' }}
       </div>
+      <div
+        v-else-if="effectiveMode === 'live' && usingDiscoveredLights"
+        class="kiosk-banner"
+        :class="{ 'with-np': showNowPlaying }"
+      >
+        Showing your Home Assistant lights on the house. Use Move / Adjust to place fixtures, or save lights in the Designer tab for a lasting layout.
+      </div>
     </template>
 
     <HaConnectionModal v-if="showHaModal" @close="showHaModal = false" @saved="onHaSaved" />
@@ -80,13 +87,29 @@ import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, shallo
 import { useLightsStore } from '../stores/lightsStore';
 import { isHaConfigured, useHaLiveLightStates } from '../composables/useHaLiveLightStates';
 import { buildDemoLightStates, haStatesToLight3dStates } from '../services/houseLightStates';
-import { buildDefaultHouseLights, type GarageSide, type Light3dStates } from '../services/houseAnchors3d';
+import {
+  buildDefaultHouseLights,
+  lightsFromHaEntities,
+  type GarageSide,
+  type Light3dStates
+} from '../services/houseAnchors3d';
 import type { CameraPresetId } from '../services/houseModel3d';
+import type { Light } from '../types/models';
 import HaConnectionModal from './HaConnectionModal.vue';
 import { formatClock, nowPlayingService, type NowPlaying } from '../services/nowPlayingService';
+import { SESSION_MODE, fetchSessionEntities } from '../services/haSessionApi';
+import { homeAssistantService } from '../services/homeAssistantService';
 
 // Loaded on demand so three.js is fetched only for the 3D view.
 const HousePreview3D = defineAsyncComponent(() => import('./HousePreview3D.vue'));
+
+const props = withDefaults(
+  defineProps<{
+    /** When true, fill the parent panel body instead of the whole browser viewport. */
+    embedded?: boolean;
+  }>(),
+  { embedded: false }
+);
 
 type Mode = 'live' | 'demo';
 
@@ -113,6 +136,8 @@ const states = shallowRef<Light3dStates>({});
 const showHaModal = ref(false);
 const collapsed = ref(false);
 const haConfigured = ref(false);
+/** Live HA entities mapped onto the house when the designer has no saved lights yet. */
+const discoveredLights = shallowRef<Light[]>([]);
 
 const readConfigured = isHaConfigured;
 
@@ -131,8 +156,16 @@ const initialMode = (): Mode => {
 const mode = ref<Mode>(initialMode());
 const effectiveMode = computed<Mode>(() => (mode.value === 'live' && haConfigured.value ? 'live' : 'demo'));
 
-// Use the designer's saved lights; fall back to the known entity IDs from lights.yml.
-const kioskLights = computed(() => (lightsStore.lights.length > 0 ? lightsStore.lights : buildDefaultHouseLights()));
+const usingDiscoveredLights = computed(
+  () => lightsStore.lights.length === 0 && discoveredLights.value.length > 0
+);
+
+// Prefer designer-saved lights; else live HA discovery; else the known entity IDs from lights.yml.
+const kioskLights = computed(() => {
+  if (lightsStore.lights.length > 0) return lightsStore.lights;
+  if (discoveredLights.value.length > 0) return discoveredLights.value;
+  return buildDefaultHouseLights();
+});
 
 // Live Home Assistant polling (1 s, never overlapping) lives in the shared composable.
 const { failures, lastError, lastOk, states: liveStates, restart } = useHaLiveLightStates(
@@ -167,7 +200,7 @@ const setMode = (next: Mode) => {
   }
   if (next === 'live') {
     haConfigured.value = readConfigured();
-    if (!haConfigured.value) showHaModal.value = true;
+    if (!haConfigured.value && !SESSION_MODE) showHaModal.value = true;
   }
 };
 
@@ -248,23 +281,47 @@ const applyMode = () => {
 
 watch(effectiveMode, applyMode);
 
+const discoverSessionLights = async () => {
+  if (!SESSION_MODE || lightsStore.lights.length > 0) return;
+  try {
+    const entities = await fetchSessionEntities();
+    if (entities.length > 0) discoveredLights.value = lightsFromHaEntities(entities);
+  } catch {
+    // Fall back to buildDefaultHouseLights via kioskLights.
+  }
+};
+
 let previousOverflow = '';
 let previousBackground = '';
 onMounted(() => {
-  previousOverflow = document.documentElement.style.overflow;
-  previousBackground = document.documentElement.style.background;
-  document.documentElement.style.overflow = 'hidden';
-  document.documentElement.style.background = '#070b18';
+  if (!props.embedded) {
+    previousOverflow = document.documentElement.style.overflow;
+    previousBackground = document.documentElement.style.background;
+    document.documentElement.style.overflow = 'hidden';
+    document.documentElement.style.background = '#070b18';
+  }
   lightsStore.applyDefault3dPlacements();
-  haConfigured.value = readConfigured();
+  if (SESSION_MODE) {
+    homeAssistantService.initializeSession();
+    haConfigured.value = true;
+    void discoverSessionLights().then(() => {
+      haConfigured.value = readConfigured();
+      applyMode();
+      restart();
+    });
+  } else {
+    haConfigured.value = readConfigured();
+  }
   applyMode();
 });
 
 onBeforeUnmount(() => {
   stopDemo();
   stopPolling();
-  document.documentElement.style.overflow = previousOverflow;
-  document.documentElement.style.background = previousBackground;
+  if (!props.embedded) {
+    document.documentElement.style.overflow = previousOverflow;
+    document.documentElement.style.background = previousBackground;
+  }
 });
 </script>
 
@@ -274,6 +331,11 @@ onBeforeUnmount(() => {
   inset: 0;
   background: #070b18;
   z-index: 10;
+}
+
+.kiosk.embedded {
+  position: absolute;
+  z-index: 1;
 }
 
 .kiosk-scene {

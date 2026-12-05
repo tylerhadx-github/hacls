@@ -19,7 +19,7 @@ export const sessionBase = (): string => BASE;
 /**
  * A light or switch, as returned by `/api/hacls/entities`. Only public data: entity id, display name,
  * whether it is a light or a switch, the effect names it supports, and its live state (for the kiosk
- * and Live preview poller, which only needs state + brightness).
+ * and Live preview poller: state, brightness, and optional RGB).
  */
 export interface SessionEntity {
   entity_id: string;
@@ -28,6 +28,8 @@ export interface SessionEntity {
   effects: string[];
   state: string;
   brightness: number | null;
+  /** Live RGB when the entity reports one; null for switches and on/off-only lights. */
+  rgb_color: [number, number, number] | null;
   last_changed: string;
 }
 
@@ -41,6 +43,16 @@ const toStringArray = (value: unknown): string[] =>
 
 const toNullableNumber = (value: unknown): number | null =>
   typeof value === 'number' && Number.isFinite(value) ? value : null;
+
+const toRgbColor = (value: unknown): [number, number, number] | null => {
+  if (!Array.isArray(value) || value.length < 3) return null;
+  const r = value[0];
+  const g = value[1];
+  const b = value[2];
+  if (typeof r !== 'number' || typeof g !== 'number' || typeof b !== 'number') return null;
+  if (![r, g, b].every((n) => Number.isFinite(n))) return null;
+  return [r, g, b];
+};
 
 export const fetchSessionEntities = async (): Promise<SessionEntity[]> => {
   if (!SESSION_MODE || BASE === '') throw new Error('HACLS session mode is not available in this build.');
@@ -58,6 +70,7 @@ export const fetchSessionEntities = async (): Promise<SessionEntity[]> => {
       effects: toStringArray(row.effects),
       state: typeof row.state === 'string' ? row.state : 'unknown',
       brightness: toNullableNumber(row.brightness),
+      rgb_color: toRgbColor(row.rgb_color),
       last_changed: typeof row.last_changed === 'string' ? row.last_changed : '',
     });
   }

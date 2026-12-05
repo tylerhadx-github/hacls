@@ -1,83 +1,110 @@
 <template>
+  <!-- Chromeless kiosk for a LAN-only Lovelace iframe (?view=preview3d). Prefer the Live House tab in HACLS. -->
   <House3dKiosk v-if="isPreview3dKiosk" />
-  <div v-else class="app-container">
-    <header class="app-header">
-      <h1>🎄 Christmas Light Show Generator</h1>
-      <p>Create synchronized light shows for your Home Assistant setup</p>
-      <div class="header-actions">
-        <button
-          class="secondary"
-          :disabled="!audioStore.hasAnalysis || saving"
-          :title="audioStore.hasAnalysis ? 'Save lights, timeline and analysis to this browser' : 'Analyze or load a song first'"
-          @click="saveShow"
-        >
-          {{ saving ? 'Saving…' : '💾 Save Show' }}
-        </button>
-        <button class="secondary" title="Configure lights on the 3D house" @click="openHouse3d">🏠 3D House</button>
-        <button
-          v-if="lightsStore.restorableLightCount > 0"
-          class="secondary"
-          title="Bring back the lights Start Over removed (lasts until you reload the page)"
-          @click="restoreLights"
-        >
-          ↩ Restore lights ({{ lightsStore.restorableLightCount }})
-        </button>
-      </div>
-      <p v-if="saveStatus" class="save-status" :class="saveStatus.kind" role="status">{{ saveStatus.message }}</p>
-    </header>
-
-    <nav class="steps" aria-label="Steps">
+  <div v-else class="hacls-shell">
+    <nav class="panel-tabs" role="tablist" aria-label="HACLS">
       <button
-        v-for="step in steps"
-        :key="step.number"
         type="button"
-        class="step"
-        :class="{ active: currentStep >= step.number, completed: currentStep > step.number, current: currentStep === step.number }"
-        :disabled="!canReachStep(step.number)"
-        :aria-current="currentStep === step.number ? 'step' : undefined"
-        @click="goToStep(step.number)"
+        role="tab"
+        :aria-selected="panelTab === 'designer'"
+        :class="{ active: panelTab === 'designer' }"
+        @click="setPanelTab('designer')"
       >
-        <span class="step-number">{{ step.number }}</span>
-        <span class="step-label">{{ step.label }}</span>
+        Designer
+      </button>
+      <button
+        type="button"
+        role="tab"
+        :aria-selected="panelTab === 'live'"
+        :class="{ active: panelTab === 'live' }"
+        @click="setPanelTab('live')"
+      >
+        Live House
       </button>
     </nav>
 
-    <div class="content">
-      <!-- Step 1: Upload Audio -->
-      <div v-show="currentStep === 1" class="step-content">
-        <AudioUploader @next="currentStep = 2" />
-      </div>
+    <div class="panel-body">
+      <House3dKiosk v-if="panelTab === 'live'" embedded />
+      <div v-else class="app-container">
+        <header class="app-header">
+          <h1>🎄 Christmas Light Show Generator</h1>
+          <p>Create synchronized light shows for your Home Assistant setup</p>
+          <div class="header-actions">
+            <button
+              class="secondary"
+              :disabled="!audioStore.hasAnalysis || saving"
+              :title="audioStore.hasAnalysis ? 'Save lights, timeline and analysis to this browser' : 'Analyze or load a song first'"
+              @click="saveShow"
+            >
+              {{ saving ? 'Saving…' : '💾 Save Show' }}
+            </button>
+            <button class="secondary" title="Configure lights on the 3D house" @click="openHouse3d">🏠 3D House</button>
+            <button
+              v-if="lightsStore.restorableLightCount > 0"
+              class="secondary"
+              title="Bring back the lights Start Over removed (lasts until you reload the page)"
+              @click="restoreLights"
+            >
+              ↩ Restore lights ({{ lightsStore.restorableLightCount }})
+            </button>
+          </div>
+          <p v-if="saveStatus" class="save-status" :class="saveStatus.kind" role="status">{{ saveStatus.message }}</p>
+        </header>
 
-      <!-- Step 2: Configure Lights -->
-      <div v-show="currentStep === 2" class="step-content">
-        <LightCanvas ref="lightCanvas" :active="currentStep === 2" />
-        <div class="step-navigation">
-          <button class="secondary" @click="currentStep = 1">Back</button>
-          <button @click="goToTimeline" :disabled="!canProceedToTimeline">
-            Next: Create Timeline
+        <nav class="steps" aria-label="Steps">
+          <button
+            v-for="step in steps"
+            :key="step.number"
+            type="button"
+            class="step"
+            :class="{ active: currentStep >= step.number, completed: currentStep > step.number, current: currentStep === step.number }"
+            :disabled="!canReachStep(step.number)"
+            :aria-current="currentStep === step.number ? 'step' : undefined"
+            @click="goToStep(step.number)"
+          >
+            <span class="step-number">{{ step.number }}</span>
+            <span class="step-label">{{ step.label }}</span>
           </button>
-        </div>
-      </div>
+        </nav>
 
-      <!-- Step 3: Timeline Editor -->
-      <div v-show="currentStep === 3" class="step-content">
-        <TimelineEditor @preview-section="showSectionPreview" />
-        <div class="step-navigation">
-          <button class="secondary" @click="currentStep = 2">Back</button>
-          <button @click="currentStep = 4" :disabled="!hasEffects">
-            Next: Preview & Export
-          </button>
-        </div>
-      </div>
+        <div class="content">
+          <!-- Step 1: Upload Audio -->
+          <div v-show="currentStep === 1" class="step-content">
+            <AudioUploader @next="currentStep = 2" />
+          </div>
 
-      <!-- Step 4: Preview & Export -->
-      <div v-show="currentStep === 4" class="step-content">
-        <EffectMapper :active="currentStep === 4" />
-        <!-- <ScriptManager /> -->
-        <YamlExporter />
-        <div class="step-navigation">
-          <button class="secondary" @click="currentStep = 3">Back</button>
-          <button @click="resetAll" class="danger">Start Over</button>
+          <!-- Step 2: Configure Lights -->
+          <div v-show="currentStep === 2" class="step-content">
+            <LightCanvas ref="lightCanvas" :active="currentStep === 2" />
+            <div class="step-navigation">
+              <button class="secondary" @click="currentStep = 1">Back</button>
+              <button @click="goToTimeline" :disabled="!canProceedToTimeline">
+                Next: Create Timeline
+              </button>
+            </div>
+          </div>
+
+          <!-- Step 3: Timeline Editor -->
+          <div v-show="currentStep === 3" class="step-content">
+            <TimelineEditor @preview-section="showSectionPreview" />
+            <div class="step-navigation">
+              <button class="secondary" @click="currentStep = 2">Back</button>
+              <button @click="currentStep = 4" :disabled="!hasEffects">
+                Next: Preview & Export
+              </button>
+            </div>
+          </div>
+
+          <!-- Step 4: Preview & Export -->
+          <div v-show="currentStep === 4" class="step-content">
+            <EffectMapper :active="currentStep === 4" />
+            <!-- <ScriptManager /> -->
+            <YamlExporter />
+            <div class="step-navigation">
+              <button class="secondary" @click="currentStep = 3">Back</button>
+              <button @click="resetAll" class="danger">Start Over</button>
+            </div>
+          </div>
         </div>
       </div>
     </div>
@@ -85,7 +112,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, watch } from 'vue';
+import { ref, computed, watch, onMounted } from 'vue';
 import House3dKiosk from './components/House3dKiosk.vue';
 import AudioUploader from './components/AudioUploader.vue';
 import LightCanvas from './components/LightCanvas.vue';
@@ -98,9 +125,41 @@ import { useLightsStore } from './stores/lightsStore';
 import { useTimelineStore } from './stores/timelineStore';
 import { showLibraryService, showLibraryState } from './services/showLibraryService';
 import { cancelAllReadJobs, cancelReadJobsOutsideStep } from './services/scriptReadPolicy';
+import { SESSION_MODE } from './services/haSessionApi';
+import { homeAssistantService } from './services/homeAssistantService';
 
 // ?view=preview3d renders a chromeless 3D house for a Home Assistant Lovelace iframe card.
 const isPreview3dKiosk = new URLSearchParams(window.location.search).get('view') === 'preview3d';
+
+type PanelTab = 'designer' | 'live';
+const PANEL_TAB_KEY = 'hacls_panel_tab';
+
+const readPanelTab = (): PanelTab => {
+  const fromUrl = new URLSearchParams(window.location.search).get('tab');
+  if (fromUrl === 'live' || fromUrl === 'designer') return fromUrl;
+  try {
+    const stored = localStorage.getItem(PANEL_TAB_KEY);
+    if (stored === 'live' || stored === 'designer') return stored;
+  } catch {
+    // preference simply is not remembered
+  }
+  return 'designer';
+};
+
+const panelTab = ref<PanelTab>(readPanelTab());
+
+const setPanelTab = (tab: PanelTab) => {
+  panelTab.value = tab;
+  try {
+    localStorage.setItem(PANEL_TAB_KEY, tab);
+  } catch {
+    // preference simply is not remembered
+  }
+};
+
+onMounted(() => {
+  if (SESSION_MODE) homeAssistantService.initializeSession();
+});
 
 const steps = [
   { number: 1, label: 'Upload Audio' },
@@ -230,9 +289,58 @@ const resetAll = () => {
 </script>
 
 <style scoped>
+.hacls-shell {
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
+  height: 100%;
+}
+
+.panel-tabs {
+  flex: 0 0 auto;
+  display: flex;
+  gap: 4px;
+  padding: 0 12px;
+  background: #0a0e1a;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+  z-index: 20;
+}
+
+.panel-tabs button {
+  background: transparent;
+  border: none;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  color: #a0a0a0;
+  padding: 12px 16px;
+  font-size: 14px;
+  font-weight: 500;
+  box-shadow: none;
+  cursor: pointer;
+}
+
+.panel-tabs button:hover {
+  color: #e8e8e8;
+  background: rgba(255, 255, 255, 0.04);
+  transform: none;
+  box-shadow: none;
+}
+
+.panel-tabs button.active {
+  color: #e8e8e8;
+  border-bottom-color: #667eea;
+}
+
+.panel-body {
+  flex: 1 1 auto;
+  position: relative;
+  min-height: 0;
+}
+
 .app-container {
   max-width: 1400px;
   margin: 0 auto;
+  padding: 20px 16px 40px;
 }
 
 .app-header {

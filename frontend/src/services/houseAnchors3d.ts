@@ -906,6 +906,47 @@ const DEFAULT_HOUSE_ENTITY_IDS = [
   'switch.switch_2'
 ];
 
+/** Minimal entity shape for building kiosk lights from a live HA / session entity list. */
+export interface HaEntityRef {
+  entity_id: string;
+  name: string;
+  type: string;
+}
+
+/**
+ * Map Home Assistant light/switch entities onto the 3D house with auto-placed anchors.
+ * Used by the Live House tab when the designer has no saved lights yet.
+ */
+export function lightsFromHaEntities(entities: HaEntityRef[]): Light[] {
+  const ctx = createPlacementContext();
+  return entities.map(entity => {
+    const isSwitch = entity.type === 'switch' || entity.entity_id.startsWith('switch.');
+    const key = `${entity.entity_id} ${entity.name}`.toLowerCase();
+    const isStrip = /h617[56]/.test(key) || key.includes('strip');
+    const light: Light = {
+      id: entity.entity_id.replace(/\./g, '_'),
+      name: entity.name || entity.entity_id,
+      entityId: entity.entity_id,
+      type: isSwitch ? LightType.GeenioSocket : isStrip ? LightType.GoveeStrip : LightType.LifxBulb,
+      position: { x: 0, y: 0 },
+      hasSegments: isStrip,
+      segmentCount: isStrip ? DEFAULT_STRIP_SEGMENTS_3D : undefined,
+      supportedEffects: []
+    };
+    const placement = assignDefault3dPlacement(light, ctx);
+    light.anchorId = placement.anchorId;
+    light.position3d = placement.position3d;
+    light.fixtureMeshType = placement.fixtureMeshType;
+    if (placement.stripPoints3d) light.stripPoints3d = placement.stripPoints3d;
+    const also = defaultAlsoAnchorIds(light, placement.anchorId);
+    if (also.length > 0) {
+      light.alsoAnchorIds = also;
+      for (const id of also) ctx.taken.add(id);
+    }
+    return light;
+  });
+}
+
 export const buildDefaultHouseLights = (): Light[] =>
   DEFAULT_HOUSE_ENTITY_IDS.map(entityId => {
     const objectId = entityId.split('.')[1];

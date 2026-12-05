@@ -48,6 +48,17 @@ def _brightness(attributes: dict[str, Any]) -> int | None:
     return value if isinstance(value, int) and not isinstance(value, bool) else None
 
 
+def _rgb_color(attributes: dict[str, Any]) -> list[int] | None:
+    """Live RGB from a light, or None when the entity has no color (switches, on/off-only)."""
+    value = attributes.get("rgb_color")
+    if not isinstance(value, (list, tuple)) or len(value) < 3:
+        return None
+    try:
+        return [int(value[0]), int(value[1]), int(value[2])]
+    except (TypeError, ValueError):
+        return None
+
+
 def _light_payload(state: Any) -> dict[str, Any] | None:
     entity_id = state.entity_id
     if not (entity_id.startswith("light.") or entity_id.startswith("switch.")):
@@ -66,6 +77,7 @@ def _light_payload(state: Any) -> dict[str, Any] | None:
         "effects": [e for e in effect_list if isinstance(e, str)],
         "state": state.state or "unknown",
         "brightness": _brightness(attributes),
+        "rgb_color": _rgb_color(attributes),
         "last_changed": state.last_changed.isoformat() if state.last_changed is not None else "",
     }
 

@@ -210,10 +210,10 @@ def validate_and_build_settings(
         raise SettingsError(
             f"audioServing must be one of: {', '.join(AUDIO_SERVING_MODES)}"
         )
-    if access_mode == ACCESS_TUNNEL and audio == AUDIO_SERVING_PUBLIC_OK:
+    if access_mode == ACCESS_TUNNEL and audio != AUDIO_SERVING_OFF:
         raise SettingsError(
-            "audioServing=public_ok is not allowed when access_mode is cloudflare_tunnel "
-            "(free-plan hosting terms). Use off or lan_only."
+            "When access_mode is cloudflare_tunnel, audioServing must be off "
+            "(free-plan hosting terms; LAN client checks are unreliable behind the tunnel)."
         )
 
     end = settings.get("showWindow", {}).get("end")
@@ -302,7 +302,7 @@ async def async_save_settings(hass: HomeAssistant, data: dict[str, Any]) -> None
 
 
 def coerce_audio_for_access(audio_serving: str, access_mode: str) -> str:
-    """Force public_ok off under Cloudflare Tunnel."""
-    if access_mode == ACCESS_TUNNEL and audio_serving == AUDIO_SERVING_PUBLIC_OK:
+    """Force audioServing off under Cloudflare Tunnel (terms + unreliable client IP)."""
+    if access_mode == ACCESS_TUNNEL:
         return AUDIO_SERVING_OFF
     return audio_serving if audio_serving in AUDIO_SERVING_MODES else AUDIO_SERVING_OFF

@@ -44,6 +44,7 @@ from .const import (
 )
 from .packs import async_list_packs
 from .settings import (
+    async_load_settings,
     async_save_settings,
     coerce_audio_for_access,
     default_settings,
@@ -288,11 +289,11 @@ class HaclsConfigFlow(_MqttCheck, ConfigFlow, domain=DOMAIN):
     async def async_step_audio_serving(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
-        """Audio serving policy (tunnel forbids public_ok)."""
+        """Audio serving policy (tunnel forces off)."""
         errors: dict[str, str] = {}
         allowed = list(AUDIO_SERVING_MODES)
         if self._access_mode == ACCESS_TUNNEL:
-            allowed = [AUDIO_SERVING_OFF, AUDIO_SERVING_LAN_ONLY]
+            allowed = [AUDIO_SERVING_OFF]
 
         if user_input is not None:
             mode = user_input.get(CONF_AUDIO_SERVING, DEFAULT_AUDIO_SERVING)
@@ -364,6 +365,23 @@ class HaclsOptionsFlow(_MqttCheck, OptionsFlow):
     def _merged(self) -> dict[str, Any]:
         return {**(self.config_entry.data or {}), **(self.config_entry.options or {})}
 
+    async def _async_create_options(self, data: dict[str, Any]) -> ConfigFlowResult:
+        """Persist options and coerce settings.json audioServing for the new access mode."""
+        access_mode = data.get(CONF_ACCESS_MODE, ACCESS_LAN)
+        try:
+            settings = await async_load_settings(self.hass)
+            coerced = coerce_audio_for_access(
+                str(settings.get("audioServing") or AUDIO_SERVING_OFF),
+                str(access_mode),
+            )
+            if settings.get("audioServing") != coerced:
+                settings = copy.deepcopy(settings)
+                settings["audioServing"] = coerced
+                await async_save_settings(self.hass, settings)
+        except Exception:  # noqa: BLE001 — options must still save if settings I/O fails
+            pass
+        return self.async_create_entry(title="", data=data)
+
     async def async_step_init(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
@@ -417,14 +435,13 @@ class HaclsOptionsFlow(_MqttCheck, OptionsFlow):
             if domain is None:
                 errors[CONF_DOMAIN] = "invalid_domain"
             else:
-                return self.async_create_entry(
-                    title="",
-                    data={
+                return await self._async_create_options(
+                    {
                         CONF_ACCESS_MODE: self._access_mode,
                         CONF_DOMAIN: domain,
                         CONF_PLAYER_URL: page_url_for(self._access_mode, domain),
                         CONF_MQTT_TOPIC: self._mqtt_topic,
-                    },
+                    }
                 )
 
         default = self._merged.get(CONF_DOMAIN, "")
@@ -445,14 +462,13 @@ class HaclsOptionsFlow(_MqttCheck, OptionsFlow):
             if raw and url is None:
                 errors[CONF_PLAYER_URL] = "invalid_url"
             else:
-                return self.async_create_entry(
-                    title="",
-                    data={
+                return await self._async_create_options(
+                    {
                         CONF_ACCESS_MODE: ACCESS_LAN,
                         CONF_DOMAIN: None,
                         CONF_PLAYER_URL: url,
                         CONF_MQTT_TOPIC: self._mqtt_topic,
-                    },
+                    }
                 )
 
         default = self._merged.get(CONF_PLAYER_URL, "")

@@ -15,9 +15,11 @@ from aiohttp import web
 from homeassistant.components.http import HomeAssistantView
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import Unauthorized
 
 from .audio_analyze import MAX_DURATION_SECONDS, MAX_FILE_BYTES
 from .const import (
+    ACCESS_LAN,
     ACCESS_TUNNEL,
     CONF_ACCESS_MODE,
     CONF_MQTT_TOPIC,
@@ -49,7 +51,25 @@ from .settings import (
     merged_config,
     validate_and_build_settings,
 )
+
 _LOGGER = logging.getLogger(__name__)
+
+
+def _assert_admin(request: web.Request) -> None:
+    """Mutating designer APIs are admin-only (matches the sidebar panel gate)."""
+    user = request.get("hass_user")
+    if user is None or not getattr(user, "is_admin", False):
+        raise Unauthorized()
+
+
+def _entry_access_mode(hass: HomeAssistant) -> str:
+    entries = hass.config_entries.async_entries(DOMAIN)
+    if not entries:
+        return ACCESS_LAN
+    entry = entries[0]
+    data = {**(entry.data or {}), **(entry.options or {})}
+    mode = data.get(CONF_ACCESS_MODE) or ACCESS_LAN
+    return mode if isinstance(mode, str) else ACCESS_LAN
 
 # Chunk size when reading the multipart upload so we can abort past MAX_FILE_BYTES.
 _UPLOAD_CHUNK = 64 * 1024
@@ -258,6 +278,7 @@ class HaclsConfigView(HomeAssistantView):
         return self.json(merged_config(settings, entry))
 
     async def put(self, request: web.Request) -> web.Response:  # noqa: N802
+        _assert_admin(request)
         hass: HomeAssistant = request.app["hass"]
         try:
             body = await request.json()
@@ -298,9 +319,9 @@ class HaclsConfigView(HomeAssistantView):
             if isinstance(topic, str) and ("+" in topic or "#" in topic or not topic.strip()):
                 raise web.HTTPBadRequest(text="Invalid mqtt_play_topic")
             mode = option_updates.get(CONF_ACCESS_MODE)
-            if mode == ACCESS_TUNNEL and settings.get("audioServing") == "public_ok":
+            if mode == ACCESS_TUNNEL and settings.get("audioServing") not in (None, "off"):
                 raise web.HTTPBadRequest(
-                    text="audioServing=public_ok is not allowed with cloudflare_tunnel"
+                    text="audioServing must be off when access_mode is cloudflare_tunnel"
                 )
             hass.config_entries.async_update_entry(entry, options=option_updates)
 
@@ -339,11 +360,18 @@ class HaclsPublicNowPlayingView(HomeAssistantView):
     async def get(self, request: web.Request) -> web.Response:  # noqa: N802
         hass: HomeAssistant = request.app["hass"]
         from .nowplaying import NowPlayingService
+        from .public_access import effective_audio_serving
 
         service = (hass.data.get(DOMAIN) or {}).get(DATA_NOWPLAYING)
         if not isinstance(service, NowPlayingService):
             raise web.HTTPServiceUnavailable(text="HACLS now-playing is not ready")
-        return self.json(service.build_state(include_position=True))
+        payload = service.build_state(include_position=True)
+        settings = await async_load_settings(hass)
+        payload["audioServing"] = effective_audio_serving(
+            settings_audio_serving(settings),
+            _entry_access_mode(hass),
+        )
+        return self.json(payload)
 
 
 async def _read_upload_part(part: Any, *, budget: int) -> bytes:
@@ -372,6 +400,7 @@ class HaclsAnalyzeView(HomeAssistantView):
 
     async def post(self, request: web.Request) -> web.Response:  # noqa: N802
         """Accept multipart field `file` and return camelCase analysis JSON."""
+        _assert_admin(request)
         from .audio_analyze import AnalyzeError, analyze_audio_bytes
 
         hass: HomeAssistant = request.app["hass"]
@@ -449,6 +478,7 @@ class HaclsLibraryShowView(HomeAssistantView):
         return self.json(show)
 
     async def put(self, request: web.Request, show_id: str) -> web.Response:  # noqa: N802
+        _assert_admin(request)
         hass: HomeAssistant = request.app["hass"]
         try:
             body = await request.json()
@@ -465,6 +495,7 @@ class HaclsLibraryShowView(HomeAssistantView):
         return self.json(row)
 
     async def delete(self, request: web.Request, show_id: str) -> web.Response:  # noqa: N802
+        _assert_admin(request)
         hass: HomeAssistant = request.app["hass"]
         delete_audio = request.query.get("deleteAudio") in ("1", "true", "yes")
         try:
@@ -494,6 +525,7 @@ class HaclsLibraryAudioView(HomeAssistantView):
         return web.FileResponse(path)
 
     async def put(self, request: web.Request, filename: str) -> web.Response:  # noqa: N802
+        _assert_admin(request)
         hass: HomeAssistant = request.app["hass"]
         content_type = (request.content_type or "").lower()
         data: bytes | None = None
@@ -558,10 +590,9 @@ class HaclsPublicAudioView(HomeAssistantView):
         hass: HomeAssistant = request.app["hass"]
         settings = await async_load_settings(hass)
         mode = settings_audio_serving(settings)
-        allowed, reason = audio_allowed(mode, request)
+        access_mode = _entry_access_mode(hass)
+        allowed, reason = audio_allowed(mode, request, access_mode=access_mode)
         if not allowed:
-            if mode == "off":
-                raise web.HTTPForbidden(text=reason)
             raise web.HTTPForbidden(text=reason)
 
         try:
@@ -586,6 +617,7 @@ class HaclsMappingsView(HomeAssistantView):
         return self.json(await async_get_mappings(hass))
 
     async def put(self, request: web.Request) -> web.Response:  # noqa: N802
+        _assert_admin(request)
         hass: HomeAssistant = request.app["hass"]
         try:
             body = await request.json()
@@ -630,6 +662,7 @@ class HaclsScheduleView(HomeAssistantView):
         )
 
     async def put(self, request: web.Request) -> web.Response:  # noqa: N802
+        _assert_admin(request)
         hass: HomeAssistant = request.app["hass"]
         service = _schedule_service(hass)
         if service is None:
@@ -654,6 +687,7 @@ class HaclsScheduleStartView(HomeAssistantView):
     requires_auth = True
 
     async def post(self, request: web.Request) -> web.Response:  # noqa: N802
+        _assert_admin(request)
         hass: HomeAssistant = request.app["hass"]
         service = _schedule_service(hass)
         if service is None:
@@ -680,6 +714,7 @@ class HaclsScheduleStopView(HomeAssistantView):
     requires_auth = True
 
     async def post(self, request: web.Request) -> web.Response:  # noqa: N802
+        _assert_admin(request)
         hass: HomeAssistant = request.app["hass"]
         service = _schedule_service(hass)
         if service is None:

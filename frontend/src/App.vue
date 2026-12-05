@@ -1,6 +1,8 @@
 <template>
+  <!-- GitHub Pages static demo (DEMO_PAGES=1): song-synced house, no HA. -->
+  <DemoShowKiosk v-if="isDemoPages" />
   <!-- Chromeless kiosk for a LAN-only Lovelace iframe (?view=preview3d). Prefer the Live House tab in HACLS. -->
-  <House3dKiosk v-if="isPreview3dKiosk" />
+  <House3dKiosk v-else-if="isPreview3dKiosk" />
   <div v-else class="hacls-shell">
     <nav class="panel-tabs" role="tablist" aria-label="HACLS">
       <button
@@ -114,6 +116,7 @@
 <script setup lang="ts">
 import { ref, computed, watch, onMounted } from 'vue';
 import House3dKiosk from './components/House3dKiosk.vue';
+import DemoShowKiosk from './components/DemoShowKiosk.vue';
 import AudioUploader from './components/AudioUploader.vue';
 import LightCanvas from './components/LightCanvas.vue';
 import TimelineEditor from './components/TimelineEditor.vue';
@@ -128,8 +131,10 @@ import { cancelAllReadJobs, cancelReadJobsOutsideStep } from './services/scriptR
 import { SESSION_MODE } from './services/haSessionApi';
 import { homeAssistantService } from './services/homeAssistantService';
 
+// GitHub Pages demo build: song-synced kiosk only (see DEMO_PAGES=1 in vite.config.ts).
+const isDemoPages = typeof __DEMO_PAGES__ === 'boolean' && __DEMO_PAGES__;
 // ?view=preview3d renders a chromeless 3D house for a Home Assistant Lovelace iframe card.
-const isPreview3dKiosk = new URLSearchParams(window.location.search).get('view') === 'preview3d';
+const isPreview3dKiosk = !isDemoPages && new URLSearchParams(window.location.search).get('view') === 'preview3d';
 
 type PanelTab = 'designer' | 'live';
 const PANEL_TAB_KEY = 'hacls_panel_tab';

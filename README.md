@@ -15,8 +15,10 @@
   <a href="https://my.home-assistant.io/redirect/hacs_repository/?owner=tylerhadx-github&repository=hacls&category=integration">
     <img alt="Open your Home Assistant instance and open this repository in HACS" src="https://my.home-assistant.io/badges/hacs_repository.svg">
   </a>
-  ·
-  <a href="https://tylerhadx-github.github.io/hacls/"><strong>Live 3D demo</strong></a>
+</p>
+
+<p align="center">
+  <a href="https://tylerhadx-github.github.io/hacls/"><strong>▶ Live 3D demo</strong></a> — music-synced house preview (no Home Assistant required)
 </p>
 
 HACLS turns a song and a few lights into a timed, music-synced light show. Place your lights on a 3D model of your house, let the Director pick colors and effects for the music, preview it, and export it to Home Assistant. It prefers your local network over any vendor cloud, so a show keeps running when the internet does not.
@@ -163,6 +165,9 @@ You need Node 20 or newer, Yarn 3, and Python 3.
 # Build the Designer into the integration and write dist/hacls.zip
 scripts/build-designer.sh                              # Linux and macOS
 powershell -File scripts\build-designer.ps1            # Windows
+
+# Build the GitHub Pages 3D demo (demo/dist/)
+node scripts/build-pages.mjs
 
 # Test in a scratch Home Assistant
 docker compose -f dev/docker-compose.yml up -d

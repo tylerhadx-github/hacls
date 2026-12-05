@@ -5,6 +5,7 @@
   "scripts": {
     "dev": "vite",
     "build": "vue-tsc && vite build",
+    "build:pages": "node ../scripts/build-pages.mjs",
     "preview": "vite preview",
     "check:installation": "node scripts/check-installation.mjs",
     "check:generator": "node scripts/check-installation.mjs scripts/generator.fixture.ts",

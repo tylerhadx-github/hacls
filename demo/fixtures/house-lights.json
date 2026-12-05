@@ -1,0 +1,89 @@
+{
+  "title": "HACLS demo house",
+  "songTitle": "Demo Show",
+  "audioUrl": "demo/demo-clip.wav",
+  "lights": [
+    {
+      "id": "demo_garage_strip",
+      "name": "Garage strip",
+      "entityId": "light.demo_garage_strip",
+      "type": "govee_strip",
+      "position": { "x": 40, "y": 60 },
+      "hasSegments": true,
+      "segmentCount": 20,
+      "anchorId": "garage_strip",
+      "fixtureMeshType": "strip"
+    },
+    {
+      "id": "demo_roof_strip",
+      "name": "Roof strip",
+      "entityId": "light.demo_roof_strip",
+      "type": "govee_strip",
+      "position": { "x": 100, "y": 60 },
+      "hasSegments": true,
+      "segmentCount": 20,
+      "anchorId": "roof_strip",
+      "fixtureMeshType": "strip"
+    },
+    {
+      "id": "demo_underglow",
+      "name": "Underglow",
+      "entityId": "light.demo_underglow",
+      "type": "govee_strip",
+      "position": { "x": 160, "y": 60 },
+      "hasSegments": true,
+      "segmentCount": 16,
+      "anchorId": "underglow_strip",
+      "fixtureMeshType": "strip"
+    },
+    {
+      "id": "demo_backyard_strip",
+      "name": "Backyard strip",
+      "entityId": "light.demo_backyard_strip",
+      "type": "govee_strip",
+      "position": { "x": 220, "y": 60 },
+      "hasSegments": true,
+      "segmentCount": 16,
+      "anchorId": "backyard_strip",
+      "fixtureMeshType": "strip"
+    },
+    {
+      "id": "demo_entry_sconce",
+      "name": "Entry sconce",
+      "entityId": "light.demo_entry_sconce",
+      "type": "lifx_bulb",
+      "position": { "x": 280, "y": 80 },
+      "anchorId": "entryway_sconce",
+      "fixtureMeshType": "sconce"
+    },
+    {
+      "id": "demo_lamp_post",
+      "name": "Yard lamp",
+      "entityId": "light.demo_lamp_post",
+      "type": "lifx_bulb",
+      "position": { "x": 340, "y": 80 },
+      "anchorId": "yard_lamp_post",
+      "fixtureMeshType": "lamp_post"
+    },
+    {
+      "id": "demo_bush_plug",
+      "name": "Bush plug",
+      "entityId": "switch.demo_bush_plug",
+      "type": "geenio_socket",
+      "position": { "x": 400, "y": 120 },
+      "anchorId": "front_bushes_left",
+      "alsoAnchorIds": ["front_bushes_right"],
+      "fixtureMeshType": "bush"
+    },
+    {
+      "id": "demo_tree_plug",
+      "name": "Tree plug",
+      "entityId": "switch.demo_tree_plug",
+      "type": "geenio_socket",
+      "position": { "x": 460, "y": 120 },
+      "anchorId": "front_yard_tree",
+      "alsoAnchorIds": ["side_yard_tree"],
+      "fixtureMeshType": "tree"
+    }
+  ]
+}

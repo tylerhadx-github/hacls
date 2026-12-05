@@ -13,3 +13,6 @@ declare const __DESIGNER_WRITES__: boolean
 declare const __HA_SESSION_MODE__: boolean
 /** Injected by vite.config.ts (HACLS build only): base for the authenticated views, e.g. "/api". */
 declare const __HA_SESSION_BASE__: string
+
+/** Injected by vite.config.ts (`DEMO_PAGES=1`): static GitHub Pages demo of the 3D house + song. */
+declare const __DEMO_PAGES__: boolean

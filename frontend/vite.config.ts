@@ -107,10 +107,19 @@ export default defineConfig(async ({ command, mode, isPreview }) => {
 
   // HACLS_BUILD=1 builds the Designer for the Home Assistant integration: relative asset URLs, so it works under
   // /hacls_static/designer/, and output goes into the integration folder instead of the .NET wwwroot.
+  // DEMO_PAGES=1 builds the static GitHub Pages 3D demo (no HA); mutually exclusive with HACLS_BUILD.
   const hacsBuild = process.env.HACLS_BUILD === '1'
+  const demoPages = process.env.DEMO_PAGES === '1'
+  if (hacsBuild && demoPages) {
+    throw new Error('Set only one of HACLS_BUILD=1 or DEMO_PAGES=1')
+  }
 
   const build = {
-    outDir: hacsBuild ? '../custom_components/hacls/www/designer' : '../backend/AudioAnalyzer.Api/wwwroot',
+    outDir: demoPages
+      ? '../demo/dist'
+      : hacsBuild
+        ? '../custom_components/hacls/www/designer'
+        : '../backend/AudioAnalyzer.Api/wwwroot',
     emptyOutDir: true,
     chunkSizeWarningLimit: 1000, // three-vendor is ~0.7 MB minified by design
     rollupOptions: {
@@ -124,6 +133,25 @@ export default defineConfig(async ({ command, mode, isPreview }) => {
       }
     }
   }
+
+  /** Copy scrubbed demo fixtures + generated WAV into demo/dist/demo/ after the bundle writes. */
+  const copyDemoAssets = (): Plugin => ({
+    name: 'copy-demo-assets',
+    apply: 'build',
+    closeBundle() {
+      if (!demoPages) return
+      const dest = path.resolve(root, '../demo/dist/demo')
+      fs.mkdirSync(dest, { recursive: true })
+      const fixture = path.resolve(root, '../demo/fixtures/house-lights.json')
+      const audio = path.resolve(root, '../demo/audio/demo-clip.wav')
+      if (!fs.existsSync(fixture)) throw new Error('demo/fixtures/house-lights.json is missing')
+      if (!fs.existsSync(audio)) {
+        throw new Error('demo/audio/demo-clip.wav is missing — run python scripts/generate-demo-audio.py first')
+      }
+      fs.copyFileSync(fixture, path.join(dest, 'house-lights.json'))
+      fs.copyFileSync(audio, path.join(dest, 'demo-clip.wav'))
+    }
+  })
 
   // Vite refuses to serve these even from a path the page asks for. Setting `deny` replaces Vite's default
   // list, so the defaults (.env, .env.*, *.{crt,pem}) are repeated; the rest keeps local secrets, write-path
@@ -164,6 +192,7 @@ export default defineConfig(async ({ command, mode, isPreview }) => {
     // Defaults for non-HACLS builds; the HACLS build overrides both below.
     __HA_SESSION_MODE__: JSON.stringify(false),
     __HA_SESSION_BASE__: JSON.stringify(''),
+    __DEMO_PAGES__: JSON.stringify(demoPages),
     ...hacsDefines,
     __INSTALLATION__: JSON.stringify(forBuild(installation)),
     __DESIGNER_WRITES__: JSON.stringify(false)
@@ -172,8 +201,8 @@ export default defineConfig(async ({ command, mode, isPreview }) => {
   // A production build reads no .env file and registers no proxy: nothing in wwwroot can carry a token or a LAN URL.
   if (command !== 'serve') {
     return {
-      base: hacsBuild ? './' : '/',
-      plugins: [vue()],
+      base: demoPages ? '/hacls/' : hacsBuild ? './' : '/',
+      plugins: [vue(), ...(demoPages ? [copyDemoAssets()] : [])],
       define: buildDefine,
       build
     }
@@ -186,6 +215,17 @@ export default defineConfig(async ({ command, mode, isPreview }) => {
       plugins: [createPreviewGuardPlugin(), vue()],
       define: buildDefine,
       preview: { cors: false, proxy: { '/api': apiProxy } },
+      build
+    }
+  }
+
+  // Local demo preview without Home Assistant credentials.
+  if (demoPages) {
+    return {
+      base: '/',
+      plugins: [vue()],
+      define: buildDefine,
+      server: { port: 5173, cors: false, fs: { deny: fsDeny } },
       build
     }
   }
@@ -229,6 +269,9 @@ export default defineConfig(async ({ command, mode, isPreview }) => {
     define: {
       __HA_DEV_URL__: JSON.stringify(haConfigured ? haUrl : ''),
       __HA_DEV_TOKEN_SET__: JSON.stringify(haConfigured),
+      __HA_SESSION_MODE__: JSON.stringify(false),
+      __HA_SESSION_BASE__: JSON.stringify(''),
+      __DEMO_PAGES__: JSON.stringify(false),
       __INSTALLATION__: JSON.stringify(devInstallation),
       __DESIGNER_WRITES__: JSON.stringify(writesEnabled)
     },

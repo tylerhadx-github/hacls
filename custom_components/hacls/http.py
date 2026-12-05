@@ -11,6 +11,8 @@ the user never pastes a long-lived access token.
 - `/api/hacls/scripts` lists scripts (entity-level data), and
   `/api/hacls/scripts/<object_id>` returns one script's stored config from scripts.yaml (read-only).
 - `/api/hacls/config` returns the validated installation defaults used to generate scripts.
+- `/api/hacls/nowplaying` returns live now-playing state (MQTT play topic), same camelCase shape
+  as the Docker playlist player.
 
 Nothing here opens a network listener. Reads only: writes go through the existing Designer paths.
 """
@@ -222,6 +224,25 @@ class HaclsConfigView(HomeAssistantView):
         return self.json(data if isinstance(data, dict) else {})
 
 
+class HaclsNowPlayingView(HomeAssistantView):
+    """Live now-playing state from the MQTT play topic (authenticated)."""
+
+    url = "/api/hacls/nowplaying"
+    name = "hacls:nowplaying"
+    requires_auth = True
+
+    async def get(self, request: web.Request) -> web.Response:  # noqa: N802
+        """Return Docker-compatible camelCase now-playing JSON, including currentPosition."""
+        hass: HomeAssistant = request.app["hass"]
+        from .const import DATA_NOWPLAYING, DOMAIN
+        from .nowplaying import NowPlayingService
+
+        service = (hass.data.get(DOMAIN) or {}).get(DATA_NOWPLAYING)
+        if not isinstance(service, NowPlayingService):
+            raise web.HTTPServiceUnavailable(text="HACLS now-playing is not ready")
+        return self.json(service.build_state(include_position=True))
+
+
 def async_register_views(hass: HomeAssistant) -> None:
     """Register all HACLS views. Called once per Home Assistant run."""
     for view in (
@@ -230,5 +251,6 @@ def async_register_views(hass: HomeAssistant) -> None:
         HaclsScriptsView,
         HaclsScriptConfigView,
         HaclsConfigView,
+        HaclsNowPlayingView,
     ):
         hass.http.register_view(view)

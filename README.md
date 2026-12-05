@@ -8,17 +8,20 @@
   <a href="https://github.com/tylerhadx-github/hacls/actions/workflows/validate.yml"><img alt="Validate" src="https://github.com/tylerhadx-github/hacls/actions/workflows/validate.yml/badge.svg"></a>
   <img alt="Home Assistant 2024.7+" src="https://img.shields.io/badge/Home%20Assistant-2024.7%2B-41BDF5.svg">
   <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/License-MIT-green.svg"></a>
+  <a href="https://tylerhadx-github.github.io/hacls/"><img alt="Live demo" src="https://img.shields.io/badge/demo-3D%20house-667eea.svg"></a>
 </p>
 
 <p align="center">
   <a href="https://my.home-assistant.io/redirect/hacs_repository/?owner=tylerhadx-github&repository=hacls&category=integration">
     <img alt="Open your Home Assistant instance and open this repository in HACS" src="https://my.home-assistant.io/badges/hacs_repository.svg">
   </a>
+  ·
+  <a href="https://tylerhadx-github.github.io/hacls/"><strong>Live 3D demo</strong></a>
 </p>
 
 HACLS turns a song and a few lights into a timed, music-synced light show. Place your lights on a 3D model of your house, let the Director pick colors and effects for the music, preview it, and export it to Home Assistant. It prefers your local network over any vendor cloud, so a show keeps running when the internet does not.
 
-> **Status: 0.3.1, early.** The Home Assistant sidebar panel has **Designer** and **Live House** tabs. The playlist player, the public now-playing page and the setup wizards still run as the Docker apps in this repo and are moving into the integration. Read [Current limitations](#current-limitations) before you install.
+> **Status: 0.4.0, early.** The Home Assistant sidebar panel has **Designer** and **Live House** tabs. Now-playing state (MQTT → sensor + API) lives in the integration; the public visitor page and audio streaming still use the Docker player for now. Read [Current limitations](#current-limitations) before you install.
 
 <p align="center">
   <img src="https://raw.githubusercontent.com/tylerhadx-github/hacls/main/docs/assets/designer-3d-house.png" alt="The HACLS Designer showing the 3D house at night" width="360">
@@ -43,7 +46,7 @@ HACLS turns a song and a few lights into a timed, music-synced light show. Place
 | | |
 | --- | --- |
 | **Sidebar panel** | A HACLS entry in the Home Assistant sidebar (administrators only) with **Designer** and **Live House** tabs. Live House mirrors your lights on the 3D house over your HA login — no LAN iframe. |
-| **3D house** | A Three.js house at night with fixtures you click to place and assign: sconces, lamp post, bushes, trees, gutter strips. |
+| **3D house** | A Three.js house at night with fixtures you click to place and assign: sconces, lamp post, bushes, trees, gutter strips. Try the [live demo](https://tylerhadx-github.github.io/hacls/) (static Pages preview with a short royalty-free clip — no Home Assistant required). |
 | **Make my show** | The Director chooses colors, a lead effect and how busy the lights are for the song and your lights. It runs in your browser. |
 | **Timeline editor** | Beat-aligned effects you can edit, with a 2D and 3D preview. |
 | **Home Assistant export** | Writes shows as Home Assistant scripts and plays them over MQTT. |
@@ -114,7 +117,7 @@ Be aware of these before you rely on it:
 
 - **Song analysis runs in the browser** (a TypeScript port of the .NET analyzer). Upload an MP3, WAV, M4A, or AAC in the Designer; no separate analyzer container is required for the HACS panel. FLAC depends on the browser. The .NET analyzer remains available for standalone Docker / parity checks.
 - **The Designer's HA connection** inside the HACLS panel uses your existing Home Assistant login through same-origin authenticated views, so no token is stored. Running the Designer standalone (Docker, or a dev server) still asks for a pasted long-lived token.
-- **The player and public page are Docker apps for now.** They are not installed by HACS. The page URL and access mode are recorded in the integration's settings, but the page itself still runs separately until the Python player lands.
+- **Now-playing state is in the integration.** HACLS listens on the configured MQTT play topic (through Home Assistant's MQTT client) and exposes `sensor.hacls_now_playing` plus authenticated `GET /api/hacls/nowplaying`. Live House uses that in the HACS panel. Map MQTT payloads to titles/durations by copying `song-mappings.example.json` to `config/hacls/song-mappings.json` (reload the integration after edits). Unknown payloads do not start a playing session until mapped. The **public visitor page and audio streaming** still run as the `playlist-player` Docker app until that lands in the package too.
 - **One house style.** The 3D house is a split-level with a 2-car garage. More styles are planned.
 - Tested only against Home Assistant 2026.12 in a scratch container. No automated tests cover the integration yet.
 
@@ -133,8 +136,9 @@ A show should not depend on a vendor cloud. HACLS prefers local control (LIFX LA
 - [x] Designer as a Home Assistant sidebar panel, installable with HACS
 - [x] Public page URL recorded in the integration entry (access mode + domain, plus a sensor)
 - [x] Browser-side beat analysis (ships in the Designer; no .NET sidecar for HACS)
-- [ ] Python player inside the integration (now-playing state, schedule, audio streaming)
-- [ ] Public now-playing page with a 3D house, audio opt-in and a custom-domain wizard
+- [x] Now-playing inside the integration (MQTT play topic → sensor + `/api/hacls/nowplaying`)
+- [ ] Public visitor page + audio streaming inside the integration (still Docker for now)
+- [ ] Show schedule / playlist loop managed from HACLS
 - [ ] More house styles and device packs
 - [x] Live House tab: Three.js house that mirrors live smart-device state (session auth)
 - [ ] Show install wizard, and a Lovelace 3D card inside Home Assistant
@@ -147,6 +151,7 @@ A show should not depend on a vendor cloud. HACLS prefers local control (LIFX LA
 | `frontend/` | The Designer (Vue 3). `HACLS_BUILD=1 yarn build` builds it into the integration |
 | `backend/` | The .NET song analyzer and Designer API (Docker) |
 | `playlist-player/` | The .NET playlist player and public page (Docker) |
+| `demo/` | GitHub Pages static 3D demo ([live site](https://tylerhadx-github.github.io/hacls/); see `demo/README.md`) |
 | `scripts/` | Build and packaging scripts |
 | `dev/` | A scratch Home Assistant for testing |
 

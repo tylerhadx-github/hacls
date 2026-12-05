@@ -145,3 +145,25 @@ export const fetchSessionConfig = async (): Promise<Record<string, unknown>> => 
   if (!isUsableBody(data)) throw new Error('HACLS returned unexpected configuration.');
   return data as Record<string, unknown>;
 };
+
+/** Docker-compatible now-playing payload from `GET /api/hacls/nowplaying`. */
+export interface SessionNowPlaying {
+  payload?: string | null;
+  songFilename?: string | null;
+  songTitle?: string;
+  isPlaying?: boolean;
+  currentPosition?: number;
+  duration?: number;
+  lastUpdate?: string;
+  startTime?: string;
+  serverTimeUtc?: string;
+  effectiveStartTimeUtc?: string;
+  lightStartupOffsetSeconds?: number;
+}
+
+export const fetchSessionNowPlaying = async (): Promise<SessionNowPlaying> => {
+  if (!SESSION_MODE || BASE === '') throw new Error('HACLS session mode is not available in this build.');
+  const { data } = await api.get('/hacls/nowplaying');
+  if (!isUsableBody(data)) throw new Error('HACLS returned unexpected now-playing state.');
+  return data as SessionNowPlaying;
+};

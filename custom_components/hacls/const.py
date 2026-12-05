@@ -20,3 +20,13 @@ ACCESS_LAN = "lan"  # same network as Home Assistant, no public address
 ACCESS_OWN_DOMAIN = "own_domain"  # your domain through a reverse proxy (for example Caddy)
 ACCESS_TUNNEL = "cloudflare_tunnel"  # a Cloudflare Tunnel public hostname
 ACCESS_MODES = (ACCESS_LAN, ACCESS_OWN_DOMAIN, ACCESS_TUNNEL)
+
+# Now-playing (MQTT play topic → in-memory state).
+MAPPINGS_FILENAME = "song-mappings.json"
+DEFAULT_LIGHT_STARTUP_OFFSET = 2.0
+DEFAULT_SONG_DURATION_SECONDS = 180.0
+RESTART_DEBOUNCE_SECONDS = 3.0
+IDLE_SONG_TITLE = "No song playing"
+DATA_NOWPLAYING = "nowplaying"
+DATA_MQTT_UNSUB = "mqtt_unsub"
+MAX_MQTT_PAYLOAD_CHARS = 256

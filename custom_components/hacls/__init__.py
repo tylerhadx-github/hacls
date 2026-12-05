@@ -1,26 +1,36 @@
 """HACLS: a light show designer for Home Assistant.
 
-Serves the packaged Designer web app as an admin-only sidebar panel, and three authenticated
-HTTP views under `/api/hacls/` so the Designer can reach Home Assistant with the user's own
-login instead of a pasted long-lived access token. See `http.py` for what they expose.
-
-It adds no entities, services, or network listeners of its own.
+Serves the packaged Designer web app as an admin-only sidebar panel, authenticated
+HTTP views under `/api/hacls/`, and an in-integration now-playing listener on the
+configured MQTT play topic (via Home Assistant's MQTT client).
 """
 
 from __future__ import annotations
 
 import logging
 from pathlib import Path
+from typing import Any
 
-from homeassistant.components import frontend
+from homeassistant.components import frontend, mqtt
 from homeassistant.components.http import StaticPathConfig
-from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import HomeAssistant
-
+from homeassistant.components.mqtt.models import ReceiveMessage
+from homeassistant.config_entries import ConfigEntry, ConfigEntryNotReady
 from homeassistant.const import Platform
+from homeassistant.core import HomeAssistant, callback
 
-from .const import DOMAIN, PANEL_ICON, PANEL_TITLE, PANEL_URL_PATH, STATIC_URL_PATH
+from .const import (
+    CONF_MQTT_TOPIC,
+    DATA_MQTT_UNSUB,
+    DATA_NOWPLAYING,
+    DEFAULT_MQTT_PLAY_TOPIC,
+    DOMAIN,
+    PANEL_ICON,
+    PANEL_TITLE,
+    PANEL_URL_PATH,
+    STATIC_URL_PATH,
+)
 from .http import async_register_views
+from .nowplaying import NowPlayingService
 
 PLATFORMS: list[Platform] = [Platform.SENSOR]
 
@@ -30,8 +40,40 @@ _WWW_DIR = Path(__file__).parent / "www" / "designer"
 _STATIC_REGISTERED = f"{DOMAIN}_static_registered"
 
 
+def _entry_topic(entry: ConfigEntry) -> str:
+    data = {**(entry.data or {}), **(entry.options or {})}
+    topic = data.get(CONF_MQTT_TOPIC) or DEFAULT_MQTT_PLAY_TOPIC
+    return topic if isinstance(topic, str) and topic.strip() else DEFAULT_MQTT_PLAY_TOPIC
+
+
+async def _async_subscribe_play_topic(
+    hass: HomeAssistant, entry: ConfigEntry, service: NowPlayingService
+) -> None:
+    """(Re)subscribe to the configured play topic; unsubscribe any previous handler."""
+    domain_data: dict[str, Any] = hass.data.setdefault(DOMAIN, {})
+    previous = domain_data.pop(DATA_MQTT_UNSUB, None)
+    if callable(previous):
+        previous()
+
+    topic = _entry_topic(entry)
+
+    @callback
+    def _on_message(msg: ReceiveMessage) -> None:
+        from .const import MAX_MQTT_PAYLOAD_CHARS
+
+        raw = msg.payload
+        payload = raw.strip() if isinstance(raw, str) else ""
+        if len(payload) > MAX_MQTT_PAYLOAD_CHARS:
+            payload = payload[:MAX_MQTT_PAYLOAD_CHARS]
+        service.handle_mqtt_payload(payload)
+
+    unsub = await mqtt.async_subscribe(hass, topic, _on_message, qos=0, encoding="utf-8")
+    domain_data[DATA_MQTT_UNSUB] = unsub
+    _LOGGER.info("HACLS listening for play messages on MQTT topic %s", topic)
+
+
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
-    """Register the static Designer files and the sidebar panel."""
+    """Register static files, panel, now-playing service, and MQTT subscription."""
     index_file = _WWW_DIR / "index.html"
     if not await hass.async_add_executor_job(index_file.is_file):
         _LOGGER.error(
@@ -41,6 +83,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         )
         return False
 
+    if not await mqtt.async_wait_for_mqtt_client(hass):
+        raise ConfigEntryNotReady("MQTT is not available yet")
+
     domain_data = hass.data.setdefault(DOMAIN, {})
     if not domain_data.get(_STATIC_REGISTERED):
         # Static paths and view routes cannot be unregistered, so register once per Home Assistant run.
@@ -49,6 +94,13 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         )
         await hass.async_add_executor_job(async_register_views, hass)
         domain_data[_STATIC_REGISTERED] = True
+
+    service = NowPlayingService(hass)
+    await service.async_load_mappings()
+    domain_data[DATA_NOWPLAYING] = service
+    await _async_subscribe_play_topic(hass, entry, service)
+
+    entry.async_on_unload(entry.add_update_listener(_async_options_updated))
 
     frontend.async_register_built_in_panel(
         hass,
@@ -63,11 +115,30 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     return True
 
 
+async def _async_options_updated(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    """Re-subscribe when the play topic (or other options) change."""
+    domain_data = hass.data.get(DOMAIN) or {}
+    service = domain_data.get(DATA_NOWPLAYING)
+    if isinstance(service, NowPlayingService):
+        await _async_subscribe_play_topic(hass, entry, service)
+
+
 async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
-    """Unload the sensor platform and remove the sidebar panel."""
+    """Unload platforms first; only then drop MQTT subscription and now-playing service."""
     try:
         unloaded = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
     except ValueError:
         unloaded = True
+    if not unloaded:
+        return False
+
+    domain_data = hass.data.get(DOMAIN) or {}
+    unsub = domain_data.pop(DATA_MQTT_UNSUB, None)
+    if callable(unsub):
+        unsub()
+    service = domain_data.pop(DATA_NOWPLAYING, None)
+    if isinstance(service, NowPlayingService):
+        await service.async_stop()
+
     frontend.async_remove_panel(hass, PANEL_URL_PATH)
-    return unloaded
+    return True

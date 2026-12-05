@@ -225,7 +225,7 @@ const stopDemo = () => {
   demoTimer = null;
 };
 
-// --- now playing (from the playlist player; independent of Home Assistant state) ---
+// --- now playing (HACS session: /api/hacls/nowplaying; standalone: Docker player URL) ---
 const nowPlaying = ref<NowPlaying | null>(null);
 const nowPlayingFailures = ref(0);
 let nowPlayingBusy = false;

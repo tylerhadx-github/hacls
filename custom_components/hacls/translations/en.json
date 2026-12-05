@@ -90,6 +90,9 @@
     "sensor": {
       "public_page_url": {
         "name": "Public page URL"
+      },
+      "now_playing": {
+        "name": "Now playing"
       }
     }
   }

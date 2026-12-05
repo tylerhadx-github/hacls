@@ -1,8 +1,11 @@
 /**
- * Read-only client for the playlist player's public now-playing endpoints.
- * Dev: goes through the Vite `/player-api` proxy (GET only). Built app: set VITE_PLAYER_URL
- * (the player must then allow this origin via CORS); without it, now-playing is simply hidden.
+ * Read-only now-playing client.
+ *
+ * - HACLS session build: same-origin `GET /api/hacls/nowplaying` (HA login, no Docker player).
+ * - Dev / standalone: Vite `/player-api` or `VITE_PLAYER_URL` against the Docker playlist player.
  */
+
+import { SESSION_MODE, fetchSessionNowPlaying } from './haSessionApi';
 
 export interface NowPlaying {
   isPlaying: boolean;
@@ -29,7 +32,7 @@ interface PlayerMapping {
 
 const REQUEST_TIMEOUT_MS = 4000;
 
-const apiBase = (): string | null => {
+const dockerApiBase = (): string | null => {
   if (import.meta.env.DEV) return '/player-api';
   const configured = (import.meta.env.VITE_PLAYER_URL as string | undefined)?.trim().replace(/\/+$/, '');
   return configured ? `${configured}/api` : null;
@@ -47,12 +50,27 @@ const getJson = async <T>(url: string): Promise<T> => {
   }
 };
 
+const toNowPlaying = (state: PlayerState, durationFallback: number): NowPlaying => {
+  let duration = typeof state.duration === 'number' && state.duration > 0 ? state.duration : 0;
+  if (!duration) duration = durationFallback;
+  const rawPosition = typeof state.currentPosition === 'number' && state.currentPosition > 0 ? state.currentPosition : 0;
+  const position = duration > 0 ? Math.min(rawPosition, duration) : rawPosition;
+  // A finished song must not look like it is still playing.
+  const finished = duration > 0 && rawPosition >= duration + 2;
+  return {
+    isPlaying: !!state.isPlaying && !finished,
+    title: state.songTitle?.trim() || state.payload || 'Unknown song',
+    position,
+    duration
+  };
+};
+
 class NowPlayingService {
   private durations = new Map<string, number>();
   private mappingsLoaded = false;
 
   isAvailable(): boolean {
-    return apiBase() !== null;
+    return SESSION_MODE || dockerApiBase() !== null;
   }
 
   private async loadDurations(base: string): Promise<void> {
@@ -71,27 +89,21 @@ class NowPlayingService {
   }
 
   async getNowPlaying(): Promise<NowPlaying> {
-    const base = apiBase();
+    if (SESSION_MODE) {
+      const state = await fetchSessionNowPlaying();
+      return toNowPlaying(state, 0);
+    }
+
+    const base = dockerApiBase();
     if (!base) throw new Error('Now playing is not configured');
 
     const state = await getJson<PlayerState>(`${base}/nowplaying/state`);
-    let duration = typeof state.duration === 'number' && state.duration > 0 ? state.duration : 0;
-    if (!duration && state.payload) {
+    let durationFallback = 0;
+    if (!(typeof state.duration === 'number' && state.duration > 0) && state.payload) {
       await this.loadDurations(base);
-      duration = this.durations.get(state.payload) ?? 0;
+      durationFallback = this.durations.get(state.payload) ?? 0;
     }
-
-    const rawPosition = typeof state.currentPosition === 'number' && state.currentPosition > 0 ? state.currentPosition : 0;
-    const position = duration > 0 ? Math.min(rawPosition, duration) : rawPosition;
-    // A finished song must not look like it is still playing.
-    const finished = duration > 0 && rawPosition >= duration + 2;
-
-    return {
-      isPlaying: !!state.isPlaying && !finished,
-      title: state.songTitle?.trim() || state.payload || 'Unknown song',
-      position,
-      duration
-    };
+    return toNowPlaying(state, durationFallback);
   }
 }
 

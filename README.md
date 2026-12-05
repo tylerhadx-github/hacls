@@ -23,7 +23,7 @@
 
 **HACLS** (Home Assistant Christmas / choreographed light shows) turns a song and the lights you already have in Home Assistant into a timed, music-synced show. Place fixtures on a 3D house, analyze the song, let the Director build a timeline, preview it, save it to the Library, and run nights from Schedule. It runs **inside** Home Assistant, so any light or switch entity HA knows can be part of the show — not a short brand allowlist. Local/LAN control is preferred when a local path exists.
 
-> **Status: 0.6.7, early.** Useful for building and running shows today; expect rough edges. Read [Before you rely on it](#before-you-rely-on-it).
+> **Status: 0.6.8, early.** Useful for building and running shows today; expect rough edges. Read [Before you rely on it](#before-you-rely-on-it).
 
 <p align="center">
   <img src="https://raw.githubusercontent.com/tylerhadx-github/hacls/main/docs/assets/designer-3d-house.png" alt="The HACLS Designer showing the 3D house at night" width="360">

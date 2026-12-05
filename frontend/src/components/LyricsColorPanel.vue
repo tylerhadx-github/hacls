@@ -51,8 +51,9 @@
           </button>
         </div>
         <p class="lyrics-muted">
-          Lookup uses the public LRCLIB API. Whisper runs on the Home Assistant host only if
-          <code>faster-whisper</code> is installed there (optional; not required for HACS).
+          Lookup uses the public LRCLIB API. Whisper uses in-process
+          <code>faster-whisper</code> when available, otherwise a local sidecar at
+          <code>127.0.0.1:8791</code> (optional; not required for HACS).
         </p>
       </div>
       <p v-else class="lyrics-note">

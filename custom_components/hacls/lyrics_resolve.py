@@ -32,6 +32,7 @@ MAX_WORD_LEN = 40
 MAX_SECONDS = 6 * 3600
 LRCLIB_SEARCH = "https://lrclib.net/api/search"
 LRCLIB_GET = "https://lrclib.net/api/get"
+WHISPER_SIDECAR_URL = "http://127.0.0.1:8791"
 WHISPER_JOB_TTL_SEC = 3600
 WHISPER_TIMEOUT_SEC = 900
 DATA_LYRICS_JOBS = "lyrics_jobs"
@@ -272,16 +273,32 @@ async def _search_lrclib(
     return max(scored, key=lambda item: item[0])[1]
 
 
-def _whisper_available() -> tuple[bool, str | None]:
+def _local_faster_whisper() -> bool:
     try:
         import faster_whisper  # noqa: F401
     except ImportError:
-        return False, (
-            "faster-whisper is not installed on this Home Assistant host. "
-            "Install it in the HA Python environment (optional; not required for lookup), "
-            "then retry Transcribe."
-        )
-    return True, None
+        return False
+    return True
+
+
+async def async_whisper_available(hass: HomeAssistant) -> tuple[bool, str | None, str]:
+    """Return (ok, error_hint, mode) where mode is local|sidecar|none."""
+    if _local_faster_whisper():
+        return True, None, "local"
+    session = async_get_clientsession(hass)
+    try:
+        async with session.get(f"{WHISPER_SIDECAR_URL}/health", timeout=3) as resp:
+            if resp.status == 200:
+                return True, None, "sidecar"
+    except Exception:  # noqa: BLE001 — sidecar optional
+        pass
+    return (
+        False,
+        "Whisper is not available in this Home Assistant Python env (Alpine often cannot "
+        "install faster-whisper). Run the optional hacls-whisper sidecar on 127.0.0.1:8791, "
+        "or install faster-whisper where wheels exist, then retry Transcribe.",
+        "none",
+    )
 
 
 def _run_faster_whisper(path: str) -> list[dict[str, Any]]:
@@ -308,6 +325,34 @@ def _run_faster_whisper(path: str) -> list[dict[str, Any]]:
     if not sanitized:
         raise LyricsResolveError("Whisper produced no word timestamps.")
     return sanitized
+
+
+async def _async_run_whisper_sidecar(
+    hass: HomeAssistant, data: bytes, filename: str
+) -> list[dict[str, Any]]:
+    from aiohttp import FormData
+
+    session = async_get_clientsession(hass)
+    form = FormData()
+    form.add_field(
+        "file",
+        data,
+        filename=Path(filename).name or "audio.bin",
+        content_type="application/octet-stream",
+    )
+    async with session.post(
+        f"{WHISPER_SIDECAR_URL}/transcribe",
+        data=form,
+        timeout=WHISPER_TIMEOUT_SEC,
+    ) as resp:
+        if resp.status >= 400:
+            text = await resp.text()
+            raise LyricsResolveError(f"Whisper sidecar failed ({resp.status}): {text[:240]}")
+        payload = await resp.json(content_type=None)
+    words = sanitize_lyric_words(payload.get("words") if isinstance(payload, dict) else None)
+    if not words:
+        raise LyricsResolveError("Whisper sidecar returned no word timestamps.")
+    return words
 
 
 def _domain(hass: HomeAssistant) -> dict[str, Any]:
@@ -371,9 +416,9 @@ async def async_start_whisper_job(
     filename: str,
 ) -> dict[str, Any]:
     """Queue a Whisper transcription job; returns job metadata immediately."""
-    ok, reason = _whisper_available()
+    ok, reason, mode = await async_whisper_available(hass)
     if not ok:
-        raise LyricsResolveError(reason or "faster-whisper unavailable")
+        raise LyricsResolveError(reason or "Whisper unavailable")
     if not data:
         raise LyricsResolveError("Empty audio body")
     if len(data) > MAX_AUDIO_BYTES:
@@ -396,29 +441,39 @@ async def async_start_whisper_job(
         "updatedAt": now,
         "message": "Queued",
         "filename": Path(filename).name,
+        "mode": mode,
     }
 
     async def _runner() -> None:
         async with lock:
-            _set_job(jobs[job_id], status="running", message="Transcribing…")
+            _set_job(
+                jobs[job_id],
+                status="running",
+                message="Transcribing…" if mode == "local" else "Transcribing via sidecar…",
+            )
             suffix = Path(filename).suffix or ".bin"
             tmp_path: str | None = None
             try:
-                with tempfile.NamedTemporaryFile(delete=False, suffix=suffix) as tmp:
-                    tmp.write(data)
-                    tmp_path = tmp.name
-
-                words = await asyncio.wait_for(
-                    hass.async_add_executor_job(_run_faster_whisper, tmp_path),
-                    timeout=float(WHISPER_TIMEOUT_SEC),
-                )
+                if mode == "sidecar":
+                    words = await asyncio.wait_for(
+                        _async_run_whisper_sidecar(hass, data, filename),
+                        timeout=float(WHISPER_TIMEOUT_SEC),
+                    )
+                else:
+                    with tempfile.NamedTemporaryFile(delete=False, suffix=suffix) as tmp:
+                        tmp.write(data)
+                        tmp_path = tmp.name
+                    words = await asyncio.wait_for(
+                        hass.async_add_executor_job(_run_faster_whisper, tmp_path),
+                        timeout=float(WHISPER_TIMEOUT_SEC),
+                    )
                 _set_job(
                     jobs[job_id],
                     status="done",
                     words=words,
                     wordCount=len(words),
                     warnings=[],
-                    message=f"{len(words)} words from Whisper",
+                    message=f"{len(words)} words from Whisper ({mode})",
                 )
             except LyricsResolveError as err:
                 _set_job(jobs[job_id], status="error", message=str(err))
@@ -443,7 +498,7 @@ async def async_start_whisper_job(
                         pass
 
     hass.async_create_task(_runner())
-    return {"jobId": job_id, "status": "queued", "source": "whisper"}
+    return {"jobId": job_id, "status": "queued", "source": "whisper", "mode": mode}
 
 
 async def async_fetch(
@@ -468,7 +523,7 @@ async def async_fetch(
     except LyricsResolveError:
         if source != "auto":
             raise
-        ok, whisper_msg = _whisper_available()
+        ok, whisper_msg, _mode = await async_whisper_available(hass)
         return {
             "version": LYRICS_VERSION,
             "words": [],

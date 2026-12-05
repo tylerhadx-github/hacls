@@ -1,13 +1,13 @@
 /**
  * Same-origin client for the HACLS integration's authenticated views (`custom_components/hacls/http.py`).
  *
- * The Designer is built HTML, so it never sees the login Home Assistant already has. The integration
- * exposes `HomeAssistantView`s that require an authenticated request, and the browser inside the
- * sidebar panel carries the user's own credentials. Calling them therefore needs no pasted token and
- * no URL.
+ * The Designer is a static SPA inside an HA iframe panel. HA's REST API does not treat a normal
+ * browser login cookie as API auth — it expects `Authorization: Bearer <access_token>`. The main HA
+ * UI already keeps that token in `localStorage.hassTokens` on this origin; we read it here so session
+ * calls work over LAN and over a public hostname (DDNS / tunnel), without a pasted long-lived token.
  *
  * Session mode is compiled in only for the HACLS build (`HACLS_BUILD=1`); other builds keep the
- * pasted-token path. Never fall back to a hard-coded address or a stored token here.
+ * pasted-token path. Never fall back to a hard-coded address or embed a long-lived token in the build.
  */
 import axios from 'axios';
 import type { AudioAnalysisResult } from '../types/models';
@@ -16,6 +16,59 @@ const BASE: string = typeof __HA_SESSION_BASE__ === 'string' ? __HA_SESSION_BASE
 
 export const SESSION_MODE: boolean = typeof __HA_SESSION_MODE__ === 'boolean' && __HA_SESSION_MODE__;
 export const sessionBase = (): string => BASE;
+
+type HaTokenCache = { tokens?: { access_token?: string } | null };
+
+declare global {
+  interface Window {
+    __tokenCache?: HaTokenCache;
+  }
+}
+
+const tokenFromAuthData = (data: unknown): string | null => {
+  if (!data || typeof data !== 'object') return null;
+  const token = (data as { access_token?: unknown }).access_token;
+  return typeof token === 'string' && token ? token : null;
+};
+
+/**
+ * Access token from the logged-in Home Assistant UI (same origin).
+ * Prefer the parent frame's in-memory cache (always fresh), then localStorage,
+ * then the `<home-assistant>` element's auth — iframe panels do not get `hass` injected.
+ */
+const readHaAccessToken = (): string | null => {
+  try {
+    const fromParentCache = tokenFromAuthData(window.parent?.__tokenCache?.tokens);
+    if (fromParentCache) return fromParentCache;
+  } catch {
+    // Parent unreachable (should not happen for same-origin panel iframe).
+  }
+
+  try {
+    const raw = localStorage.getItem('hassTokens');
+    if (raw) {
+      const fromStorage = tokenFromAuthData(JSON.parse(raw));
+      if (fromStorage) return fromStorage;
+    }
+  } catch {
+    // Private mode / quota / corrupt JSON.
+  }
+
+  try {
+    const el = window.parent?.document?.querySelector('home-assistant') as
+      | { hass?: { auth?: { data?: unknown; accessToken?: unknown } } }
+      | null;
+    const auth = el?.hass?.auth;
+    const fromHass =
+      tokenFromAuthData(auth?.data) ||
+      (typeof auth?.accessToken === 'string' && auth.accessToken ? auth.accessToken : null);
+    if (fromHass) return fromHass;
+  } catch {
+    // Ignore.
+  }
+
+  return null;
+};
 
 /**
  * A light or switch, as returned by `/api/hacls/entities`. Only public data: entity id, display name,
@@ -35,6 +88,15 @@ export interface SessionEntity {
 }
 
 const api = axios.create({ baseURL: BASE, withCredentials: true });
+
+api.interceptors.request.use((config) => {
+  const token = readHaAccessToken();
+  if (token) {
+    config.headers = config.headers ?? {};
+    config.headers.Authorization = `Bearer ${token}`;
+  }
+  return config;
+});
 
 const isUsableBody = (value: unknown): boolean =>
   value !== null && typeof value === 'object' && !Array.isArray(value);

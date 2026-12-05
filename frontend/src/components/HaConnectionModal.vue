@@ -100,7 +100,12 @@ const testConnection = async () => {
       message: result.success ? `${result.message}${result.version ? ` — ${result.version}` : ''}` : result.message
     };
   } catch (error) {
-    status.value = { kind: 'error', message: error instanceof Error ? error.message : 'Connection test failed.' };
+    let message = error instanceof Error ? error.message : 'Connection test failed.';
+    if (SESSION_MODE && /401/.test(message)) {
+      message =
+        'Home Assistant did not accept this browser session (401). Reload Home Assistant so HACLS can use your login token, or open the panel from the same host you signed in on.';
+    }
+    status.value = { kind: 'error', message };
   } finally {
     testing.value = false;
   }

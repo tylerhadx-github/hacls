@@ -50,6 +50,8 @@ from .settings import (
     coerce_audio_for_access,
     default_settings,
 )
+
+_LOGGER = logging.getLogger(__name__)
 from .storage_paths import ensure_storage_dirs, hacls_root, schedule_path
 from .schedule import default_schedule, save_schedule_sync
 
@@ -380,7 +382,6 @@ class HaclsOptionsFlow(_MqttCheck, OptionsFlow):
                 settings["audioServing"] = coerced
                 await async_save_settings(self.hass, settings)
         except Exception as err:  # noqa: BLE001 — options must still save if settings I/O fails
-            _LOGGER = __import__("logging").getLogger(__name__)
             _LOGGER.warning("HACLS could not coerce audioServing after options change: %s", err)
         return self.async_create_entry(title="", data=data)
 

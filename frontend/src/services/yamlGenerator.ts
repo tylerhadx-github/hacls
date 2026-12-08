@@ -75,7 +75,8 @@ const isProtectedCue = (effect: Effect): boolean =>
   !!effect.parameters.noteChase
   || !!effect.parameters.colorWord
   || !!(effect.parameters as { pulseLock?: boolean }).pulseLock
-  || !!effect.parameters.visualConcept;
+  || !!effect.parameters.visualConcept
+  || !!effect.parameters.moment;
 
 interface ParsedCall {
   service: string;

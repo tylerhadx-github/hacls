@@ -396,6 +396,13 @@ export interface Effect {
     visualConcept?: boolean;
     /** A build-up ramp cue (planner, last bar before a peak): the colour already showing, brighter. Informational; the exporter ignores it. */
     buildUp?: boolean;
+    /**
+     * Accent Moment kind (`momentLibrary`): chorus hit, blackout, ripple, etc.
+     * Export keeps these like pulse/note-chase overlays; Pulse Lock may still flash other lights.
+     */
+    moment?: string;
+    /** Composer layer tag (informational): base wash, mid motion, or accent hit. */
+    layer?: 'base' | 'motion' | 'accent';
     // Native hardware effects (Govee scenes, Govee music modes, LIFX firmware effects)
     nativeEffectName?: string; // exact Govee scene / HA effect_list value
     goveeMusicMode?: string;

@@ -53,6 +53,11 @@
       <p>{{ choice.explanation.songRead }}</p>
       <p>{{ choice.explanation.rigRead }}</p>
       <p>{{ choice.explanation.choiceSummary }}</p>
+      <p
+        v-if="choice.explanation.showPlanSummary"
+        class="director-show-plan"
+        data-testid="director-show-plan"
+      >{{ choice.explanation.showPlanSummary }}</p>
       <p v-if="choice.explanation.watchout" class="director-watchout">{{ choice.explanation.watchout }}</p>
     </div>
   </section>
@@ -297,5 +302,12 @@ onBeforeUnmount(() => {
 
 .director-watchout {
   color: #ffd580;
+}
+
+.director-show-plan {
+  color: #b8c4d8;
+  font-size: 13px;
+  border-left: 2px solid rgba(143, 240, 182, 0.45);
+  padding-left: 10px;
 }
 </style>

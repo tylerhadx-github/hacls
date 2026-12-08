@@ -2,7 +2,6 @@ import type { ColorTheme, Effect, GlobalEffect, Light, TimelinePoint } from '../
 import { EffectType, LightType } from '../types/models';
 import {
   LEGACY_PULSE_LOCK_SETTINGS,
-  applyPulseLock,
   pulseParticipants,
   sanitizePulseLockSettings,
   type PulseLockReport,
@@ -10,12 +9,14 @@ import {
 } from './pulseLock';
 import type { PulseBand, PulseOnset } from './pulseExtractor';
 import { resolveBandRoutes, sanitizePulseBand } from './pulseBandRouting';
-import { choreograph, lockedBudgets, lockedCueBudget, shouldLockPalette, type LockedBudgets } from './sceneChoreographer';
-import { EFFECT_DENSITY_MIN_HOLD, thinLocalEffects, type EffectDensity } from './effectDensity';
-import { enforceTransportSpacing } from './transportLimiter';
+import { lockedBudgets, lockedCueBudget, shouldLockPalette, type LockedBudgets } from './sceneChoreographer';
+import { type EffectDensity } from './effectDensity';
 import type { ShowSection } from './songStructure';
 import { describeShowLightChanges, showLightRefs, showLights, type ShowLightRef } from './lightsInShow';
-import { VISUAL_CONCEPT_LABELS, applyVisualConcepts, sanitizeVisualConcept, type VisualConceptMode, type VisualConceptReport } from './visualConceptPass';
+import { VISUAL_CONCEPT_LABELS, sanitizeVisualConcept, type VisualConceptMode, type VisualConceptReport } from './visualConceptPass';
+import { composePlannedShow } from './showComposer';
+import type { ShowMoment, MomentReport } from './momentLibrary';
+import type { SongPlan } from './songPlan';
 
 export const HOLIDAY_SCENES_THEME = 'Govee & LIFX Holiday Scenes';
 export const MUSIC_VISUALIZER_THEME = 'Hardware Music Visualizer';
@@ -90,6 +91,10 @@ export interface PlanShowInput {
    * what it was before concepts existed. Runs before Pulse Lock, which then leaves the lights the concept plays alone.
    */
   visualConcept?: VisualConceptMode;
+  /** Accent Moments (optional). When omitted, the composer auto-suggests from the Song Plan energy arc. */
+  moments?: readonly ShowMoment[];
+  /** When false, skip auto Moments. Default true for new planned shows. */
+  autoMoments?: boolean;
   /**
    * Palette-locked shows: put slow local lights (LIFX) in unison (with peak dark rests aligned to strips) so Pulse
    * Lock's resting cues, dark rests, and `lifx.effect_pulse` chunks coalesce into grouped LIFX calls.
@@ -105,6 +110,13 @@ export interface PlannedShow {
   pulse: PulseLockReport | null;
   /** What the visual concept did (null when none is chosen). */
   concept: VisualConceptReport | null;
+  /** Contiguous Song Plan used for this generation (absent on legacy callers that only need effects). */
+  songPlan?: SongPlan;
+  /** Moments applied (auto or user). */
+  moments?: ShowMoment[];
+  momentReport?: MomentReport | null;
+  /** One-sentence-per-section show plan for Director / Step 3. */
+  showPlanSummary?: string;
 }
 
 /**
@@ -125,66 +137,50 @@ export function planShow(input: PlanShowInput): Effect[] {
  * hold them.
  */
 export function shouldGroupCalls(show: { theme: Pick<ColorTheme, 'name' | 'colors'> | null | undefined; effects: readonly Effect[] }): boolean {
-  if (show.effects.some(effect => effect.parameters.pulseLock || effect.parameters.visualConcept)) return true;
+  if (show.effects.some(effect => effect.parameters.pulseLock || effect.parameters.visualConcept || effect.parameters.moment)) {
+    return true;
+  }
   return !!show.theme && routeForTheme(show.theme) === 'planned';
 }
 
-/** `planShow` plus the Pulse Lock report. The pulse pass runs after thinning and transport spacing, before note chase. */
+/**
+ * Planned show via Show Composer: Song Plan → Base/Motion → Moments → thin/space → concepts → Pulse Lock.
+ * Note chase / color words still run in the store after this.
+ */
 export function planShowDetailed(rawInput: PlanShowInput): PlannedShow {
-  // The one place the planner receives lights: a light switched out of the show (`inShow === false`) gets no cues at all.
-  const input: PlanShowInput = { ...rawInput, lights: showLights(rawInput.lights) };
-  const isScene = input.theme.name === SCENE_CHOREOGRAPHY_THEME;
-  const locked = isPaletteLockedShow(input.theme, input.allowDeviceEffects);
-  const useSlowUnison = input.pulseLockBase ?? !!input.pulseLock?.enabled;
-  const planned = choreograph({
-    lights: input.lights,
-    timeline: input.timeline,
-    sections: input.sections,
-    bpm: input.bpm,
-    duration: input.duration,
-    palette: input.theme.colors,
-    premade: isScene ? input.premade : true,
-    paletteLocked: locked,
-    variation: input.variation,
-    sceneAllowlist: input.sceneAllowlist,
-    cueBudget: locked ? lockedShowCueBudget(input.duration, input.density) : undefined,
-    slowUnison: useSlowUnison
-  }).map(effect => ({ ...effect, id: input.newId() }));
-  const thinned = thinLocalEffects(planned, input.lights, locked ? LOCKED_THIN_HOLD : EFFECT_DENSITY_MIN_HOLD[input.density]);
-  const spaced = enforceTransportSpacing(thinned, input.lights);
-  // the visual concept runs before Pulse Lock: the lights it plays carry visualConcept cues, which Pulse Lock leaves alone
-  const conceptual = applyVisualConcepts({
-    mode: sanitizeVisualConcept(input.visualConcept),
-    effects: spaced,
-    lights: input.lights,
-    allLights: rawInput.lights,
-    sections: input.sections,
-    timeline: input.timeline,
-    onsets: input.onsets,
-    bpm: input.bpm,
-    duration: input.duration,
-    density: input.density,
-    highCeiling: input.pulseLock?.highCeiling === true,
-    pulseLockEnabled: !!input.pulseLock?.enabled,
-    palette: input.theme.colors,
-    newId: input.newId
-  });
-  if (!input.pulseLock?.enabled) return { effects: conceptual.effects, pulse: null, concept: conceptual.report };
-  const pulsed = applyPulseLock({
-    effects: conceptual.effects,
-    lights: input.lights,
-    allLights: rawInput.lights, // the whole rig, so inferred 3D anchors (band routing) match the 3D view
-    sections: input.sections,
-    timeline: input.timeline,
-    onsets: input.onsets,
-    bpm: input.bpm,
-    duration: input.duration,
-    density: input.density,
-    settings: input.pulseLock,
-    variation: input.variation,
-    newId: input.newId
-  });
-  return { effects: pulsed.effects, pulse: pulsed.report, concept: conceptual.report };
+  const composed = composePlannedShow(
+    {
+      lights: rawInput.lights,
+      timeline: rawInput.timeline,
+      sections: rawInput.sections,
+      bpm: rawInput.bpm,
+      duration: rawInput.duration,
+      theme: rawInput.theme,
+      density: rawInput.density,
+      premade: rawInput.premade,
+      variation: rawInput.variation,
+      allowDeviceEffects: rawInput.allowDeviceEffects,
+      sceneAllowlist: rawInput.sceneAllowlist,
+      pulseLock: rawInput.pulseLock,
+      onsets: rawInput.onsets,
+      visualConcept: rawInput.visualConcept,
+      pulseLockBase: rawInput.pulseLockBase,
+      newId: rawInput.newId
+    },
+    {
+      moments: rawInput.moments,
+      autoMoments: rawInput.autoMoments
+    }
+  );
+  return {
+    effects: composed.effects,
+    pulse: composed.pulse,
+    concept: composed.concept,
+    songPlan: composed.songPlan,
+    moments: composed.moments,
+    momentReport: composed.momentReport,
+    showPlanSummary: composed.showPlanSummary
+  };
 }
 
 // ---------------------------------------------------------------------------------------------------------------

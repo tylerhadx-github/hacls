@@ -5,6 +5,14 @@
       <h1>Now Playing</h1>
     </header>
 
+    <section class="house-card" aria-label="3D house preview">
+      <HousePreview
+        :lights="houseLights"
+        :light-states="houseStates"
+        @visible-change="onHouseVisible"
+      />
+    </section>
+
     <section class="card" aria-live="polite">
       <p v-if="status === 'connecting'" class="muted">Connecting…</p>
       <p v-else-if="status === 'waiting'" class="muted">Waiting for the show to start.</p>
@@ -45,7 +53,9 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
+import { computed, defineAsyncComponent, h, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue';
+import { buildDefaultHouseLights, type Light3dStates } from '@designer/services/houseAnchors3d';
+import { buildDemoLightStates } from '@designer/services/houseLightStates';
 
 interface PublicNowPlaying {
   payload?: string | null;
@@ -56,6 +66,7 @@ interface PublicNowPlaying {
   duration?: number;
   lastUpdate?: string;
   startTime?: string;
+  effectiveStartTimeUtc?: string;
   serverTimeUtc?: string;
   audioServing?: string;
 }
@@ -64,6 +75,51 @@ type Status = 'connecting' | 'waiting' | 'playing' | 'ended';
 
 const POLL_MS = 2000;
 const END_GUARD_SEC = 0.12;
+const HOUSE_TICK_MS = 33;
+const HOUSE_IDLE_TIMEOUT_MS = 2000;
+const HOUSE_IDLE_FALLBACK_MS = 1500;
+const DARK_STATES: Light3dStates = {};
+
+const HOUSE_NOTICE_STYLE = {
+  display: 'flex',
+  alignItems: 'center',
+  justifyContent: 'center',
+  height: 'var(--house-h, 320px)',
+  minHeight: '200px',
+  padding: '24px',
+  textAlign: 'center' as const,
+  borderRadius: '12px',
+  background: '#070b18',
+  border: '1px solid rgba(255, 255, 255, 0.08)',
+  color: '#c8d0e0',
+  fontSize: '14px',
+};
+
+/** Defer the three.js chunk so audio/UI are not blocked by the house download. */
+function whenBrowserIdle(): Promise<void> {
+  return new Promise((resolve) => {
+    if (typeof window.requestIdleCallback === 'function') {
+      window.requestIdleCallback(() => resolve(), { timeout: HOUSE_IDLE_TIMEOUT_MS });
+    } else {
+      window.setTimeout(resolve, HOUSE_IDLE_FALLBACK_MS);
+    }
+  });
+}
+
+function houseNotice(role: 'status' | 'alert', message: string) {
+  return () => h('div', { style: HOUSE_NOTICE_STYLE, role }, message);
+}
+
+const HousePreview = defineAsyncComponent({
+  loader: () => whenBrowserIdle().then(() => import('./HousePreview.vue')),
+  loadingComponent: houseNotice('status', 'Loading 3D house…'),
+  errorComponent: houseNotice(
+    'alert',
+    '3D preview unavailable. The show and audio still work.',
+  ),
+  delay: 0,
+  timeout: 30000,
+});
 
 const state = ref<PublicNowPlaying>({
   songTitle: 'No song playing',
@@ -80,9 +136,49 @@ const audioEl = ref<HTMLAudioElement | null>(null);
 const polledAt = ref(0);
 const tickNow = ref(0);
 
+const houseLights = buildDefaultHouseLights();
+const houseStates = shallowRef<Light3dStates>(DARK_STATES);
+let houseOnScreen = true;
+let houseTimer: number | null = null;
+
 let pollTimer: number | null = null;
 let tickTimer: number | null = null;
 let loadedPlayKey = '';
+
+const parseUtcMs = (value?: string | null): number | null => {
+  if (!value) return null;
+  const ms = Date.parse(value);
+  return Number.isFinite(ms) ? ms : null;
+};
+
+/** Show-clock seconds for the demo house (prefer effective start, else polled position). */
+const showPositionSec = computed(() => {
+  const effectiveStartMs = parseUtcMs(state.value.effectiveStartTimeUtc);
+  if (effectiveStartMs !== null) {
+    const serverMs = parseUtcMs(state.value.serverTimeUtc);
+    const offset = serverMs !== null ? serverMs - Date.now() : 0;
+    return (Date.now() + offset - effectiveStartMs) / 1000;
+  }
+  return displayPosition.value;
+});
+
+function demoHouseStates(): Light3dStates {
+  if (!hasLoaded.value || !isActiveSong.value) return DARK_STATES;
+  const position = showPositionSec.value;
+  const duration = state.value.duration ?? 0;
+  if (position < 0 || (duration > 0 && position >= duration)) return DARK_STATES;
+  return buildDemoLightStates(position, houseLights);
+}
+
+function houseTick(): void {
+  if (document.hidden || !houseOnScreen) return;
+  const next = demoHouseStates();
+  if (next !== houseStates.value) houseStates.value = next;
+}
+
+function onHouseVisible(visible: boolean): void {
+  houseOnScreen = visible;
+}
 
 const playKey = computed(() => {
   const s = state.value;
@@ -208,17 +304,19 @@ onMounted(() => {
   tickTimer = window.setInterval(() => {
     tickNow.value = performance.now();
   }, 250);
+  houseTimer = window.setInterval(houseTick, HOUSE_TICK_MS);
 });
 
 onUnmounted(() => {
   if (pollTimer !== null) clearInterval(pollTimer);
   if (tickTimer !== null) clearInterval(tickTimer);
+  if (houseTimer !== null) clearInterval(houseTimer);
 });
 </script>
 
 <style scoped>
 .page {
-  max-width: 640px;
+  max-width: 800px;
   margin: 0 auto;
   padding: 32px 16px 48px;
 }
@@ -236,6 +334,14 @@ onUnmounted(() => {
 h1 {
   font-size: 2rem;
   font-weight: 700;
+}
+.house-card {
+  --house-h: 320px;
+  margin-bottom: 20px;
+  padding: 12px 12px 8px;
+  background: #0b1020;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
 }
 .card,
 .audio-card {
@@ -315,5 +421,23 @@ h2.ended {
 }
 .connection.offline {
   color: #ffcc80;
+}
+
+@media (max-width: 700px) {
+  .house-card {
+    --house-h: 220px;
+  }
+}
+
+@media (max-width: 420px) {
+  .page {
+    padding: 20px 8px 40px;
+  }
+
+  .house-card {
+    padding: 6px 6px 4px;
+    margin-bottom: 12px;
+    border-radius: 8px;
+  }
 }
 </style>

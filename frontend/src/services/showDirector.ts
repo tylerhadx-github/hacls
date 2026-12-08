@@ -49,6 +49,9 @@ import {
 import { extractPulse, type PulseBand, type PulseResult } from './pulseExtractor';
 import { onsetsHaveBandStrengths, resolveBandRoutes } from './pulseBandRouting';
 import { beatGrid, type ShowSection } from './songStructure';
+import { previewShowPlanSummary } from './showComposer';
+import { formatMomentsSummary, suggestMoments } from './momentLibrary';
+import { buildSongPlan } from './songPlan';
 import { beatTimesFromTimeline, scoreShowSync, type SyncScoreResult } from './showSyncScore';
 import { estimateCallsByTransport, evaluateCallEstimateWarning } from './showCallEstimate';
 import { analysisSignature, lightsSignature } from './showSyncPanel';
@@ -74,6 +77,8 @@ export interface DirectorExplanation {
   rigRead: string;
   /** What the show does through quiet and loud parts, and how safe it is for the lights (at most 240). */
   choiceSummary: string;
+  /** One sentence per song section (Song Plan), at most 320. */
+  showPlanSummary?: string;
   /** One honest caveat (at most 240); absent when there is none. */
   watchout?: string;
 }
@@ -205,6 +210,9 @@ export interface DirectorPool {
   candidates: DirectorCandidateResult[];
   /** True when every candidate was out and `candidates` holds only the plain safe show. */
   usedFallback: boolean;
+  /** Song Plan inputs retained so explanations can print one sentence per section. */
+  planAnalysis: DirectorInput['analysis'];
+  planSections: readonly ShowSection[];
 }
 
 export interface DirectorRankedEntry {
@@ -788,7 +796,16 @@ function finish(key: string, ctx: EvalContext, results: DirectorCandidateResult[
     usedFallback = true;
     candidates = [evaluateCandidate(ctx, 'safe', fallbackSettings(ctx.song))];
   }
-  return { key, songKey: songKeyFor(ctx.input.analysis), song: ctx.song, rig: ctx.rig, candidates, usedFallback };
+  return {
+    key,
+    songKey: songKeyFor(ctx.input.analysis),
+    song: ctx.song,
+    rig: ctx.rig,
+    candidates,
+    usedFallback,
+    planAnalysis: ctx.input.analysis,
+    planSections: ctx.input.sections
+  };
 }
 
 const remember = (pool: DirectorPool): DirectorPool => {
@@ -1089,11 +1106,29 @@ function describeWatchout(pool: DirectorPool, c: DirectorCandidateResult): strin
 export function explainDirectorPick(pool: DirectorPool, c: DirectorCandidateResult, intent: DirectorIntent): DirectorExplanation {
   const name = (THEME_PLAIN as Record<string, string>)[c.settings.themeName] ?? c.settings.themeName;
   const watchout = describeWatchout(pool, c);
+  const plan = buildSongPlan({
+    timeline: pool.planAnalysis.timeline,
+    duration: pool.planAnalysis.duration,
+    bpm: pool.planAnalysis.bpm,
+    sections: [...pool.planSections],
+    onsets: pool.planAnalysis.onsets
+  });
+  const moments = suggestMoments(plan, c.settings.variation);
+  const planSummary = previewShowPlanSummary(pool.planAnalysis, [...pool.planSections], {
+    name: c.settings.themeName,
+    colors: []
+  });
+  const momentLine = formatMomentsSummary(moments);
+  const showPlanSummary = cap(
+    momentLine && momentLine !== 'No accent moments' ? `${planSummary}. Moments: ${momentLine}.` : planSummary,
+    320
+  );
   return {
     headline: cap(`${name} with ${leadEffect(c)}`, 120),
     songRead: describeSong(pool.song),
     rigRead: describeRig(pool.rig, c),
     choiceSummary: describeChoice(c, intent),
+    ...(showPlanSummary ? { showPlanSummary } : {}),
     ...(watchout ? { watchout } : {})
   };
 }
@@ -1149,6 +1184,7 @@ export function sanitizeDirectorChoice(value: unknown): DirectorChoice | null {
   const choiceSummary = cleanText(ex.choiceSummary, MAX_TEXT);
   if (!headline || !songRead || !rigRead || !choiceSummary) return null;
   const watchout = cleanText(ex.watchout, MAX_TEXT);
+  const showPlanSummary = cleanText(ex.showPlanSummary, 320);
   const count = finiteNum(raw.candidateCount) ? Math.min(MAX_DIRECTOR_CHOICES, Math.max(1, Math.round(raw.candidateCount))) : 1;
   const rank = finiteNum(raw.rankIndex) ? Math.min(count - 1, Math.max(0, Math.round(raw.rankIndex))) : 0;
   return {
@@ -1158,7 +1194,14 @@ export function sanitizeDirectorChoice(value: unknown): DirectorChoice | null {
     candidateCount: count,
     pickedSettings,
     ...(raw.customised === true ? { customised: true as const } : {}),
-    explanation: { headline, songRead, rigRead, choiceSummary, ...(watchout ? { watchout } : {}) }
+    explanation: {
+      headline,
+      songRead,
+      rigRead,
+      choiceSummary,
+      ...(showPlanSummary ? { showPlanSummary } : {}),
+      ...(watchout ? { watchout } : {})
+    }
   };
 }
 

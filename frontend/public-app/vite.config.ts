@@ -4,18 +4,32 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = path.dirname(fileURLToPath(import.meta.url));
+const designerSrc = path.resolve(root, '../src');
 
 /**
- * Lean public visitor SPA → custom_components/hacls/www/public/
- * Built separately from the Designer (`HACLS_BUILD=1 yarn build`).
+ * Public visitor SPA → custom_components/hacls/www/public/
+ * Includes the view-only 3D house (shared designer house services + three).
+ * Built separately from the Designer (`yarn build:public`).
  */
 export default defineConfig({
   root,
   base: './',
   plugins: [vue()],
+  resolve: {
+    alias: {
+      '@designer': designerSrc,
+    },
+  },
   build: {
     outDir: path.resolve(root, '../../custom_components/hacls/www/public'),
     emptyOutDir: true,
-    chunkSizeWarningLimit: 600,
+    chunkSizeWarningLimit: 1000,
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (id.includes('node_modules/three')) return 'three-vendor';
+        },
+      },
+    },
   },
 });

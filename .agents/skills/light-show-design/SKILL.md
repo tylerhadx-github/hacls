@@ -67,4 +67,4 @@ Work down the list and fix the first that applies:
 
 ## Where this lives in the code
 
-`frontend/src/services/sceneChoreographer.ts` (planned generator), `songStructure.ts` (sections and grouping), `planShow.ts` (theme routing, `planShowDetailed`), `pulseLock.ts` (the Pulse Lock pass), `timelineStore.autoGenerateEffects` (Step 3 entry point), `effectDensity.ts` and `TRANSPORT_MIN_CUE_SPACING` in `types/models.ts` (rates), `types/models.ts` `COLOR_THEMES` (palettes). The work record for the current fix is `docs/delivery/cohesive-shows.md`.
+`frontend/src/services/sceneChoreographer.ts` (planned generator), `songStructure.ts` / `songPlan.ts` (sections, Song Plan, energy arc), `planShow.ts` + `showComposer.ts` (theme routing, Base/Motion/Accent compose), `momentLibrary.ts` (Accent Moments), `pulseLock.ts` (Pulse Lock pass), `timelineStore.autoGenerateEffects` (Step 3 entry point), `effectDensity.ts` and `TRANSPORT_MIN_CUE_SPACING` in `types/models.ts` (rates), `types/models.ts` `COLOR_THEMES` (palettes). Quality bar: `docs/delivery/cohesive-shows.md` and `yarn check:choreography`.

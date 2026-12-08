@@ -289,7 +289,11 @@
                   <option v-for="type in SHOW_SECTION_TYPES" :key="type" :value="type">{{ type }}</option>
                 </select>
               </div>
-              <div class="section-card-group">Group: {{ card.groupName }} <span class="section-card-index">(section {{ index + 1 }} of {{ sectionCards.length }})</span></div>
+              <div class="section-card-group">
+                Group: {{ card.groupName }}
+                <span class="section-card-index">(section {{ index + 1 }} of {{ sectionCards.length }})</span>
+                <span class="section-card-energy" :data-tier="card.energyTier" data-testid="section-energy-tier">{{ card.energyTier }}</span>
+              </div>
               <div class="section-card-look">
                 <template v-if="card.look.effectCount === 0">No effects in this section yet.</template>
                 <template v-else>
@@ -360,6 +364,29 @@
             Regenerate builds the show from these sections. Sections with the same name share one look. A new section
             trims the sections it overlaps; deleting one hands its time to the section before it.
           </p>
+
+          <div v-if="momentCards.length > 0" class="moments-panel" data-testid="moments-panel">
+            <h4>Accent moments</h4>
+            <p class="section-hint">
+              House-level VFX suggested from the Song Plan. Untick any you do not want, then Regenerate.
+            </p>
+            <ul class="moments-list">
+              <li v-for="moment in momentCards" :key="moment.id" class="moment-row">
+                <label>
+                  <input
+                    type="checkbox"
+                    :checked="moment.accepted"
+                    @change="toggleMoment(moment.id, ($event.target as HTMLInputElement).checked)"
+                  />
+                  <span class="moment-label">{{ moment.label }}</span>
+                  <span class="moment-time">{{ formatTime(moment.startTime) }}–{{ formatTime(moment.endTime) }}</span>
+                </label>
+              </li>
+            </ul>
+            <p v-if="timelineStore.showPlanSummary" class="section-hint" data-testid="show-plan-summary">
+              {{ timelineStore.showPlanSummary }}
+            </p>
+          </div>
 
           <details v-if="audioStore.analysisResult?.sections && audioStore.analysisResult.sections.length > 0" class="raw-sections" @toggle="showSectionEditor = ($event.target as HTMLDetailsElement).open">
             <summary>Raw analyzer sections (overlap, advanced)</summary>
@@ -1090,6 +1117,8 @@ import {
   TIME_EPSILON
 } from '../stores/timelineStore';
 import { SHOW_SECTION_TYPES } from '../services/songStructure';
+import { annotateSectionsWithEnergy } from '../services/songPlan';
+import { MOMENT_LABELS, type ShowMoment } from '../services/momentLibrary';
 import { EFFECT_DENSITY_LABELS, type EffectDensity } from '../services/effectDensity';
 import {
   DARK_REST_BLOCK_COLOR,
@@ -2163,6 +2192,7 @@ interface SectionCard {
   label: string;
   sectionType: string;
   groupName: string;
+  energyTier: 'calm' | 'groove' | 'peak';
   look: SectionLook;
 }
 
@@ -2188,6 +2218,7 @@ const sectionCards = computed<SectionCard[]>(() => {
   if (!audioStore.hasAnalysis) return [];
   const sections = timelineStore.getShowSections(audioStore.duration, audioStore.timeline);
   if (sections.length === 0) return [];
+  const withEnergy = annotateSectionsWithEnergy(audioStore.timeline, sections);
 
   const groupSizes = new Map<number, number>();
   sections.forEach(s => {
@@ -2224,7 +2255,7 @@ const sectionCards = computed<SectionCard[]>(() => {
     }
   }
 
-  return sections.map((section, i) => {
+  return withEnergy.map((section, i) => {
     const label = section.label || (section.sectionType === 'unknown' ? `Section ${i + 1}` : section.sectionType);
     const size = section.groupId !== undefined ? groupSizes.get(section.groupId) ?? 1 : 1;
     const bucket = buckets[i];
@@ -2233,6 +2264,7 @@ const sectionCards = computed<SectionCard[]>(() => {
       endTime: section.endTime,
       label,
       sectionType: section.sectionType,
+      energyTier: section.energyTier,
       groupName: size > 1 ? `${label} x${size}` : `${label} (once)`,
       look: {
         effectCount: bucket.effectCount,
@@ -2245,6 +2277,17 @@ const sectionCards = computed<SectionCard[]>(() => {
     };
   });
 });
+
+const momentCards = computed(() =>
+  timelineStore.showMoments.map((m: ShowMoment) => ({
+    ...m,
+    label: MOMENT_LABELS[m.kind] ?? m.kind
+  }))
+);
+
+const toggleMoment = (id: string, accepted: boolean) => {
+  timelineStore.setShowMomentAccepted(id, accepted);
+};
 
 interface SectionBar {
   index: number;
@@ -3395,6 +3438,53 @@ input[type="range"]::-moz-range-thumb {
   color: #e8e8e8;
 }
 
+.section-card-energy {
+  margin-left: 8px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  font-size: 11px;
+  padding: 2px 6px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  color: #c8d0e0;
+}
+.section-card-energy[data-tier='calm'] {
+  color: #9ec5ff;
+}
+.section-card-energy[data-tier='groove'] {
+  color: #8ff0b6;
+}
+.section-card-energy[data-tier='peak'] {
+  color: #ffd580;
+}
+.moments-panel {
+  margin-top: 16px;
+  padding-top: 12px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+.moments-list {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.moment-row label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: #c8d0e0;
+}
+.moment-label {
+  font-weight: 600;
+}
+.moment-time {
+  margin-left: auto;
+  color: #8fa0bc;
+  font-variant-numeric: tabular-nums;
+}
 .section-card-group,
 .section-card-look {
   font-size: 12px;

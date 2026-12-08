@@ -12,6 +12,8 @@
     "check:generator": "node scripts/check-installation.mjs scripts/generator.fixture.ts",
     "check:guard": "node scripts/check-installation.mjs scripts/write-guard.checks.ts",
     "check:choreography": "node scripts/check-installation.mjs scripts/choreography.checks.ts",
+    "check:songplan": "node scripts/check-installation.mjs scripts/songplan.checks.ts",
+    "check:moments": "node scripts/check-installation.mjs scripts/moments.checks.ts",
     "check:sceneentity": "node scripts/check-installation.mjs scripts/scene-entity.fixture.ts",
     "check:scriptcache": "node scripts/check-installation.mjs scripts/scriptcache.checks.ts",
     "check:pulselock": "node scripts/check-installation.mjs scripts/pulselock.checks.ts",

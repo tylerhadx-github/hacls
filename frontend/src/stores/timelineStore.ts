@@ -46,14 +46,17 @@ import {
 import { sanitizeVisualConcept, visualConceptForNewSong, type VisualConceptMode, type VisualConceptReport } from '../services/visualConceptPass';
 import { buildDirectorChoice, restoreDirectorChoice, type DirectorChoice, type DirectorIntent, type DirectorPick } from '../services/showDirector';
 import {
-  deriveSections,
-  labelSections,
   sanitizeShowSections,
-  sectionsAreUsable,
-  splitSectionsByPhrase,
   MIN_SHOW_SECTION_SECONDS,
   type ShowSection
 } from '../services/songStructure';
+import { buildSongPlan, toShowSections } from '../services/songPlan';
+import {
+  sanitizeMoments,
+  formatMomentsSummary,
+  type ShowMoment,
+  type MomentReport
+} from '../services/momentLibrary';
 import { EFFECT_DENSITY_MIN_HOLD, thinLocalEffects, type EffectDensity } from '../services/effectDensity';
 import {
   estimateCallsByTransport,
@@ -208,6 +211,12 @@ interface TimelineState {
   sectionPreview: { startTime: number; endTime: number; requestId: number } | null;
   /** The user's edited show sections (saved with the show). Null means the detected sections are used. */
   showSections: ShowSection[] | null;
+  /** Accent Moments for the last generation (not always saved; regenerated with the Song Plan when empty). */
+  showMoments: ShowMoment[];
+  /** Moment apply report from the last planned generate (not saved). */
+  momentReport: MomentReport | null;
+  /** One-sentence-per-section plan from the last generate (not saved). */
+  showPlanSummary: string;
   /** A section edit happened after the effects were generated, so the timeline no longer matches the sections. */
   sectionsChangedSinceGenerate: boolean;
   /** Part of that change is more than a type change (times, names, added or deleted sections). */
@@ -272,6 +281,9 @@ export const useTimelineStore = defineStore('timeline', {
     exportModeChoice: null,
     sectionPreview: null,
     showSections: null,
+    showMoments: [],
+    momentReport: null,
+    showPlanSummary: '',
     sectionsChangedSinceGenerate: false,
     sectionLayoutChanged: false,
     undoDepth: 0,
@@ -698,6 +710,18 @@ export const useTimelineStore = defineStore('timeline', {
       this.redoDepth = 0;
     },
 
+    setShowMomentAccepted(id: string, accepted: boolean) {
+      const moment = this.showMoments.find(m => m.id === id);
+      if (!moment || moment.accepted === accepted) return;
+      moment.accepted = accepted;
+      this.sectionsChangedSinceGenerate = true;
+    },
+
+    clearShowMoments() {
+      this.showMoments = [];
+      this.momentReport = null;
+    },
+
     clearEffects() {
       this.sectionPreview = null; // also covers regenerate: autoGenerateEffects clears first
       this.effects = [];
@@ -1009,11 +1033,16 @@ export const useTimelineStore = defineStore('timeline', {
           pulseLock: usedSettings.pulseLock,
           visualConcept: usedSettings.visualConcept ?? 'off',
           onsets: audioStore.analysisResult?.onsets,
+          moments: this.showMoments.length > 0 ? this.showMoments : undefined,
+          autoMoments: true,
           newId: () => nextId('effect')
         });
         this.effects = planned.effects;
         this.pulseReport = planned.pulse;
         this.conceptReport = planned.concept;
+        this.showMoments = planned.moments ?? [];
+        this.momentReport = planned.momentReport ?? null;
+        this.showPlanSummary = planned.showPlanSummary ?? '';
         // Note chase goes in LAST: thinning and the transport limiter have already run on the base show, so
         // they can never remove a chase cue. The chase trims the base cues of the chase lights inside each marker.
         if (this.chaseMarkers.length > 0) {
@@ -1717,9 +1746,8 @@ export const useTimelineStore = defineStore('timeline', {
     },
 
     /**
-     * Song sections for building a show. The user's edited list wins when there is one. Otherwise overlapping
-     * sections (the analyzer groups similar windows, which can overlap heavily) are replaced by sections derived
-     * from the loudness curve, then fixed 16 s chunks.
+     * Song sections for building a show. The user's edited list wins when there is one. Otherwise the Song Plan
+     * builds contiguous regions from analyzer windows / loudness novelty / phrase splits.
      */
     getShowSections(duration: number, timeline: TimelinePoint[] = []): ShowSection[] {
       if (this.showSections && this.showSections.length > 0) return this.showSections.map(s => ({ ...s }));
@@ -1727,23 +1755,18 @@ export const useTimelineStore = defineStore('timeline', {
     },
 
     detectedShowSections(duration: number, timeline: TimelinePoint[] = [], bpm: number = useAudioStore().bpm): ShowSection[] {
-      const sections = this.sections
+      const raw = this.sections
         .filter(s => s.endTime > s.startTime)
         .sort((a, b) => a.startTime - b.startTime)
         .map(s => ({ startTime: s.startTime, endTime: s.endTime, sectionType: s.sectionType }));
-      // A flat song (too few sections, or one stretch over ~40% of the song) is cut into 8-bar phrases before grouping,
-      // so similar phrases get the same groupId. Songs that already have sensible sections are left alone.
-      if (sectionsAreUsable(sections, duration)) return labelSections(timeline, splitSectionsByPhrase(sections, timeline, bpm, duration));
-
-      const derived = deriveSections(timeline, duration);
-      if (derived.length > 0) return labelSections(timeline, splitSectionsByPhrase(derived, timeline, bpm, duration));
-
-      const chunk = 16;
-      const chunks: Array<{ startTime: number; endTime: number; sectionType: string }> = [];
-      for (let t = 0; t < duration; t += chunk) {
-        chunks.push({ startTime: t, endTime: Math.min(duration, t + chunk), sectionType: 'unknown' });
-      }
-      return chunks;
+      const plan = buildSongPlan({
+        timeline,
+        duration,
+        bpm,
+        sections: raw,
+        onsets: useAudioStore().analysisResult?.onsets
+      });
+      return toShowSections(plan);
     },
 
     /** The section list the user edits: the detected sections are copied in on the first edit. */
@@ -1852,6 +1875,7 @@ export const useTimelineStore = defineStore('timeline', {
     resetShowSections() {
       if (!this.showSections) return;
       this.showSections = null;
+      this.clearShowMoments();
       this.markSectionsChanged(true);
     },
 

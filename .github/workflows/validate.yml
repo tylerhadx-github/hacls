@@ -24,8 +24,6 @@ jobs:
       - uses: hacs/action@main
         with:
           category: integration
-          # Brand images are added before the hacs/default submission.
-          ignore: brands
 
   designer-build:
     runs-on: ubuntu-latest

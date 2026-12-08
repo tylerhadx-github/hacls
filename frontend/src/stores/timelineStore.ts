@@ -51,12 +51,7 @@ import {
   type ShowSection
 } from '../services/songStructure';
 import { buildSongPlan, toShowSections } from '../services/songPlan';
-import {
-  sanitizeMoments,
-  formatMomentsSummary,
-  type ShowMoment,
-  type MomentReport
-} from '../services/momentLibrary';
+import { type ShowMoment, type MomentReport } from '../services/momentLibrary';
 import { EFFECT_DENSITY_MIN_HOLD, thinLocalEffects, type EffectDensity } from '../services/effectDensity';
 import {
   estimateCallsByTransport,

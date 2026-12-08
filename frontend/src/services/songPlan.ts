@@ -190,10 +190,16 @@ export function buildSongPlan(input: {
   onsets?: readonly OnsetLike[];
 }): SongPlan {
   const { timeline, duration, bpm, onsets = [] } = input;
-  let raw = (input.sections ?? [])
+  let raw: ShowSection[] = (input.sections ?? [])
     .filter(s => s.endTime > s.startTime)
     .sort((a, b) => a.startTime - b.startTime)
-    .map(s => ({ startTime: s.startTime, endTime: s.endTime, sectionType: s.sectionType, label: s.label, groupId: s.groupId }));
+    .map(s => ({
+      startTime: s.startTime,
+      endTime: s.endTime,
+      sectionType: s.sectionType,
+      ...(s.label !== undefined ? { label: s.label } : {}),
+      ...(s.groupId !== undefined ? { groupId: s.groupId } : {})
+    }));
 
   if (!sectionsAreUsable(raw, duration)) {
     const derived = deriveSections(timeline, duration);

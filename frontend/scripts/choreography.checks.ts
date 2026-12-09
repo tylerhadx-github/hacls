@@ -10,13 +10,16 @@ import {
 import { classifyLights } from '../src/services/lightRoles'
 import { allowedSceneNames, cleanSceneNames, isSceneEntityCandidate, sanitizeSceneFields, stripSceneNames, suggestedSceneNames } from '../src/services/stripScenes'
 import { sanitizeSceneAllowlists, loadSceneAllowlists, saveSceneAllowlists, SCENE_ALLOWLIST_KEY } from '../src/services/sceneAllowlist'
-import { isPaletteLockedShow, lockedShowCueBudget, planShow, routeForTheme, SCENE_CHOREOGRAPHY_THEME } from '../src/services/planShow'
+import {
+  isPaletteLockedShow, lockedShowCueBudget, MUSIC_VISUALIZER_THEME, planShow, routeForTheme, SCENE_CHOREOGRAPHY_THEME,
+} from '../src/services/planShow'
 import { beatGrid, deriveSections, labelSections, splitSectionsByPhrase, type ShowSection } from '../src/services/songStructure'
 import { estimateServiceCalls } from '../src/services/showCallEstimate'
 import {
-  COLOR_THEMES, EffectType, LightType, TRANSPORT_MIN_CUE_SPACING, getLatencyClass, getTransportType,
+  COLOR_THEMES, EffectType, LightType, SegmentPattern, TRANSPORT_MIN_CUE_SPACING, getLatencyClass, getTransportType,
   type Effect, type Light, type TimelinePoint,
 } from '../src/types/models'
+import { pickStripMotionAccent, stripMotionForTier } from '../src/services/lockedStripMotion'
 
 let passed = 0
 let failed = 0
@@ -117,8 +120,10 @@ const colorsOf = (effect: Effect) => {
 }
 const usesDeviceEffect = (effect: Effect) => {
   const p = effect.parameters
+  // Palette-locked strip motion attaches scroll/wave with in-palette segmentColors; those are not firmware rainbow/colorloop.
+  const lockedStripMotion = (p.segmentPattern === 'scroll' || p.segmentPattern === 'wave') && (p.segmentColors?.length ?? 0) >= 2
   return !!(p.lifxEffect || p.nativeEffectName || p.goveeMusicMode || effect.type === EffectType.Colorloop || effect.type === EffectType.Rainbow ||
-    (p.effectTheme && p.effectTheme !== 'none') || p.segmentPattern === 'scroll' || p.segmentPattern === 'wave')
+    (p.effectTheme && p.effectTheme !== 'none') || ((p.segmentPattern === 'scroll' || p.segmentPattern === 'wave') && !lockedStripMotion))
 }
 
 // ---------- 1. routing ----------
@@ -127,9 +132,13 @@ for (const theme of COLOR_THEMES) {
   const route = routeForTheme(theme)
   if (theme.name === 'All Off') check('All Off routes to off', route === 'off')
   else if (legacy.includes(theme.name)) check(`${theme.name} stays on the legacy generator`, route === 'legacy')
-  else if (theme.name === 'Govee & LIFX Holiday Scenes' || theme.name === 'Hardware Music Visualizer') check(`${theme.name} stays native`, route === 'native')
+  else if (theme.name === 'Govee & LIFX Holiday Scenes') check(`${theme.name} stays native`, route === 'native')
   else check(`${theme.name} is planned`, route === 'planned')
 }
+check('Hardware Music Visualizer is not a selectable theme', !COLOR_THEMES.some(t => t.name === MUSIC_VISUALIZER_THEME))
+check('Hardware Music Visualizer remaps to planned Scene Choreography',
+  routeForTheme({ name: MUSIC_VISUALIZER_THEME, colors: [{ r: 1, g: 2, b: 3 }] }) === 'planned'
+  && routeForTheme({ name: MUSIC_VISUALIZER_THEME, colors: [] }) === 'planned')
 check('Scene Choreography is planned but not palette-locked', routeForTheme({ name: SCENE_CHOREOGRAPHY_THEME, colors: [{ r: 1, g: 2, b: 3 }] }) === 'planned'
   && !isPaletteLockedShow(COLOR_THEMES.find(t => t.name === SCENE_CHOREOGRAPHY_THEME)!, false))
 
@@ -152,11 +161,39 @@ for (const theme of paletteThemes) {
   check(`${theme.name}: every color cue has a color`, effects.filter(e => e.type === EffectType.Color).every(e => !!e.parameters.color))
 }
 const advent = COLOR_THEMES.find(t => t.name === 'Advent')!
+const candy = COLOR_THEMES.find(t => t.name === 'Candy Cane')!
 const rainbow = COLOR_THEMES.find(t => t.name === 'Rainbow')!
 check('Allow device effects unlocks a palette theme', !isPaletteLockedShow(advent, true) && isPaletteLockedShow(advent, false))
 const withDevice = run(advent, { allowDeviceEffects: true })
 check('Allow device effects: device effects appear again', withDevice.some(usesDeviceEffect))
 check('Rainbow (multicolor) may use device effects', run(rainbow).some(usesDeviceEffect))
+
+// ---------- 2b. locked strip motion (Scroll / Wave / PianoKeys on segmented strips) ----------
+{
+  check('strip motion: calm → slow Scroll', stripMotionForTier('calm').pattern === SegmentPattern.Scroll && stripMotionForTier('calm').speed === 2)
+  check('strip motion: groove → Wave', stripMotionForTier('groove').pattern === SegmentPattern.Wave && stripMotionForTier('groove').speed === 5)
+  check('strip motion: peak → fast Wave (piano-style chase in preview; budget-safe)', stripMotionForTier('peak').pattern === SegmentPattern.Wave && stripMotionForTier('peak').speed === 8)
+  const red = { r: 255, g: 0, b: 0 }
+  const accent = pickStripMotionAccent(red, candy.colors)
+  check('strip motion: Candy Cane accent is white', sameRgb(accent, { r: 255, g: 255, b: 255 }))
+
+  const candyShow = run(candy)
+  const stripIdsSet = new Set(lights.filter(l => l.type === LightType.GoveeStrip && l.hasSegments).map(l => l.id))
+  const stripCues = candyShow.filter(e => stripIdsSet.has(e.lightId) && e.type === EffectType.Color && (e.parameters.brightness ?? 100) >= 15)
+  const motioned = stripCues.filter(e => e.parameters.segmentPattern && e.parameters.segmentPattern !== SegmentPattern.None)
+  check('strip motion: Candy Cane decorates segmented strip cues', motioned.length > 0, `${motioned.length}/${stripCues.length}`)
+  check('strip motion: every motion cue has two palette segmentColors', motioned.every(e => {
+    const colors = e.parameters.segmentColors ?? []
+    if (colors.length < 2) return false
+    const allowed = [...candy.colors, WHITE]
+    return colors.every(c => allowed.some(a => sameRgb(a, c)))
+  }))
+  const patterns = new Set(motioned.map(e => e.parameters.segmentPattern))
+  check('strip motion: uses Scroll and/or Wave only', [...patterns].every(p =>
+    p === SegmentPattern.Scroll || p === SegmentPattern.Wave))
+  check('strip motion: still inside the locked cue budget', candyShow.length <= lockedShowCueBudget(DURATION, 'sparse'))
+  check('strip motion: no firmware rainbow/colorloop markers', !candyShow.some(usesDeviceEffect))
+}
 
 // ---------- 3. determinism and variation ----------
 const first = run(advent)

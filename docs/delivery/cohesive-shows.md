@@ -19,6 +19,7 @@ A generated show passes when:
 Analyze → Song Plan (contiguous regions + energy arc)
        → Base + Motion (sceneChoreographer / buildLocked)
        → Accent Moments (momentLibrary) + optional Pulse Lock / piano_keys
+       → Locked strip motion (Scroll / Wave / PianoKeys on segmented strips)
        → compose (thin + transport spacing once)
        → export / 3D preview
 ```
@@ -29,6 +30,7 @@ Analyze → Song Plan (contiguous regions + energy arc)
 | Base / motion choreography | `frontend/src/services/sceneChoreographer.ts` |
 | Planner entry | `frontend/src/services/planShow.ts` → `planShowDetailed` / `composePlannedShow` |
 | Moment library (VFX) | `frontend/src/services/momentLibrary.ts` |
+| Locked strip motion | `frontend/src/services/lockedStripMotion.ts` (calm=Scroll, groove=Wave, peak=fast Wave; palette segmentColors) |
 | Composer glue | `frontend/src/services/showComposer.ts` |
 | Director summary | `frontend/src/services/showDirector.ts` |
 

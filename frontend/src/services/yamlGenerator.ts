@@ -1595,8 +1595,15 @@ export class YamlGenerator {
       return false;
     }
 
-    // Try to use built-in effect if available
-    if (this.supportsEffects(light.type) && this.canUseBuiltInSegmentEffect(segmentPattern)) {
+    // Built-in HA scroll/wave map to colorloop/rainbow and break palette lock. When the cue carries
+    // explicit segmentColors (palette-locked strip motion), skip firmware effects and fall through:
+    // PianoKeys gets a palette-safe sequence; otherwise solid colour until HA segment control exists.
+    const paletteLockedMotion = (effect.parameters.segmentColors?.length ?? 0) >= 2;
+    if (
+      !paletteLockedMotion &&
+      this.supportsEffects(light.type) &&
+      this.canUseBuiltInSegmentEffect(segmentPattern)
+    ) {
       push(effect.startTime, this.serviceCall('light.turn_on', light.entityId, [
         ['effect', yamlString(this.mapSegmentPatternToHA(segmentPattern))],
         ['brightness', brightness]

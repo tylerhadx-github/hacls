@@ -530,6 +530,18 @@ function isOpeningWhiteAccent(
   return cue.endTime < limit - 0.5 && (cue.parameters.brightness ?? 0) >= 99 && (cue.parameters.transition ?? 0) === 0;
 }
 
+/**
+ * Palette-locked strip motion (Scroll/Wave with in-palette segmentColors) is preview/export metadata, not a
+ * firmware rainbow/colorloop. Pulse Lock may still rewrite those cues; the exporter keeps colours in-palette.
+ */
+const isLockedStripMotion = (p: Effect['parameters']): boolean =>
+  !!p.segmentPattern &&
+  p.segmentPattern !== SegmentPattern.None &&
+  (p.segmentColors?.length ?? 0) >= 2 &&
+  (p.segmentPattern === SegmentPattern.Scroll ||
+    p.segmentPattern === SegmentPattern.Wave ||
+    p.segmentPattern === SegmentPattern.PianoKeys);
+
 /** A cue the pass may rewrite: one plain colour cue (no scene, music mode, LIFX/segment effect, beat blink or chase). */
 function isPlainColorCue(effect: Effect): boolean {
   const p = effect.parameters;
@@ -547,12 +559,13 @@ function isPlainColorCue(effect: Effect): boolean {
     !p.visualConcept && // a visual concept's cue is never merged, trimmed or rewritten by a Pulse Lock budget step
     !p.pulseSpeed &&
     !p.pulseIntensity &&
-    (!p.segmentPattern || p.segmentPattern === SegmentPattern.None)
+    ((!p.segmentPattern || p.segmentPattern === SegmentPattern.None) || isLockedStripMotion(p))
   );
 }
 
 const hasDeviceEffect = (effect: Effect): boolean => {
   const p = effect.parameters;
+  if (isLockedStripMotion(p)) return false;
   return !!(p.nativeEffectName || p.goveeMusicMode || p.lifxEffect || p.effectTheme === EffectTheme.Rainbow || p.effectTheme === EffectTheme.Colorloop || (p.segmentPattern && p.segmentPattern !== SegmentPattern.None));
 };
 

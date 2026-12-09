@@ -13,11 +13,7 @@
       <p class="chase-note">
         Inside a marker, one local-LAN light lights up per note, stepping left to right (right to left for “down”).
         Notes come from the timing you import, else the analyzer's detected notes, else the beat flags.
-        Markers apply when effects are generated with the <strong>Scene Choreography</strong> theme
-        (use ↻ Regenerate after changing them).
-      </p>
-      <p v-if="themeName && themeName !== 'Scene Choreography'" class="chase-warn">
-        The selected theme is “{{ themeName }}”. Note chase markers only apply to Scene Choreography.
+        Markers apply on Generate for any theme (except All Off) — use ↻ Regenerate after changing them.
       </p>
       <p v-if="chaseLightNames.length === 0" class="chase-warn">
         No local-LAN lights (LIFX bulbs, Govee strips) are configured, so a chase has nothing to step through.
@@ -148,8 +144,6 @@ import {
   type TimingImportResult,
   type TimingImportSuccess
 } from '../services/timingImport';
-
-defineProps<{ themeName?: string }>();
 
 const timelineStore = useTimelineStore();
 const audioStore = useAudioStore();

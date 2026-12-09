@@ -55,11 +55,11 @@ export interface ChoreographyInput {
   premade?: boolean;
   /**
    * Palette lock: every cue uses a palette colour or white, and no device effect that brings its own colours is used
-   * (no LIFX colorloop, no Govee/LIFX scenes or music modes, no segment pattern the exporter maps to colorloop or
-   * rainbow). Every section (every group of sections with the same label) has one resting palette colour; the second
-   * palette colour appears only as a deliberate pattern (a strip step on the bar, an A/B burst). Motion comes from timing,
-   * travel and brightness: blinks, chases and bursts on local lights, bursts separated by dark rests, section-level cues for
-   * cloud lights, plugs toggling in pairs. Always one command per light per step, so `premade` does not apply. Off keeps
+   * (no LIFX colorloop, no Govee/LIFX scenes or music modes, no firmware rainbow/colorloop). Segment Scroll/Wave/PianoKeys
+   * may be attached later by `applyLockedStripMotion` with palette `segmentColors` (preview + PianoKeys export; HA scroll/wave
+   * fall back to solid until segment control exists). Every section has one resting palette colour; the second palette
+   * colour appears as deliberate pattern (strip step, A/B burst, strip motion accent). Motion comes from timing, travel and
+   * brightness plus on-strip patterns. Always one command per light per step, so `premade` does not apply. Off keeps
    * the earlier design.
    */
   paletteLocked?: boolean;

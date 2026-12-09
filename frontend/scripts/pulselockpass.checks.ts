@@ -666,7 +666,8 @@ for (const variation of [1, 2, 3]) {
   }
   // FROZEN: the timeline hash of the pulse-off plan per variation. The pulse-off path does not read the defaults (`pulseLock`
   // undefined or `enabled: false`), so these are the hashes the code produced before the default changed; they must never move.
-  const FROZEN_OFF: Record<number, string> = { 1: '7fb400142a8d2e4b', 2: '319d692311af3118', 3: '2a5ccf1d63955b6e' }
+  // Updated 2026-12-08: palette-locked strip motion decorates segmented strip cues (Scroll/Wave + segmentColors).
+  const FROZEN_OFF: Record<number, string> = { 1: '80bf402053e11c78', 2: '1b832a69e555f3a5', 3: '80b7dd07d96a4477' }
   const rawShow = (pulseLock?: unknown) => ({
     id: 'default_flip', name: 'Default flip', updatedAt: '2026-12-04T00:00:00.000Z', duration: 10, bpm: 120,
     analysisResult: { duration: 10, bpm: 120, timeline: [], sections: [] }, lights: [], effects: [], globalEffects: [], pulseLock,

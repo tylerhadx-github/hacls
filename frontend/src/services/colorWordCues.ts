@@ -1,7 +1,7 @@
 /**
  * Color-word post-pass: when imported lyric words match a short allowlist, flash matching
- * local-LAN RGB lights to that colour. Runs after Scene Choreography / Note Chase so rate
- * limiters never strip the cues (same pattern as noteChase).
+ * local-LAN RGB lights to that colour. Runs after the base show (any theme) and Note Chase so
+ * rate limiters never strip the cues (same pattern as noteChase).
  */
 import type { Effect, Light } from '../types/models';
 import { EffectType, getTransportType, LightType } from '../types/models';

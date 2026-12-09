@@ -19,11 +19,28 @@ import type { ShowMoment, MomentReport } from './momentLibrary';
 import type { SongPlan } from './songPlan';
 
 export const HOLIDAY_SCENES_THEME = 'Govee & LIFX Holiday Scenes';
+/** Removed from the picker (device mic). Kept so old shows remap via `resolveColorTheme`. */
 export const MUSIC_VISUALIZER_THEME = 'Hardware Music Visualizer';
 export const SCENE_CHOREOGRAPHY_THEME = 'Scene Choreography';
 export const ALL_OFF_THEME = 'All Off';
 export const BEAT_BLINK_THEME = 'Beat Blink';
 export const DYNAMIC_THEME = 'Dynamic (Frequency-Based)';
+
+/** Old theme names no longer offered → replacement still in `COLOR_THEMES`. */
+export const REMOVED_THEME_FALLBACKS: Readonly<Record<string, string>> = {
+  [MUSIC_VISUALIZER_THEME]: SCENE_CHOREOGRAPHY_THEME,
+};
+
+/** Resolve a saved/selected theme name to a live `COLOR_THEMES` entry (remaps removed themes). */
+export function resolveColorTheme(
+  name: string | undefined | null,
+  themes: readonly ColorTheme[],
+  fallback: ColorTheme
+): ColorTheme {
+  if (!name) return fallback;
+  const resolved = REMOVED_THEME_FALLBACKS[name] ?? name;
+  return themes.find(t => t.name === resolved) ?? fallback;
+}
 
 /** How a theme is turned into effects. */
 export type ThemeRoute = 'off' | 'native' | 'legacy' | 'planned';
@@ -31,14 +48,19 @@ export type ThemeRoute = 'off' | 'native' | 'legacy' | 'planned';
 /**
  * Which generator a theme uses:
  * - `off`: All Off, nothing is generated;
- * - `native`: Holiday Scenes and Music Visualizer (hardware scenes, one cue per section);
+ * - `native`: Holiday Scenes (hardware scenes, one cue per section);
  * - `legacy`: Beat Blink and Dynamic, the per-beat generator that reacts to the audio;
  * - `planned`: every palette theme (and Scene Choreography), built from the song sections by `choreograph`.
+ *
+ * Removed theme names use their `REMOVED_THEME_FALLBACKS` replacement's route (never the old native path).
  */
 export function routeForTheme(theme: Pick<ColorTheme, 'name' | 'colors'>): ThemeRoute {
-  if (theme.name === ALL_OFF_THEME) return 'off';
-  if (theme.name === HOLIDAY_SCENES_THEME || theme.name === MUSIC_VISUALIZER_THEME) return 'native';
-  if (theme.name === BEAT_BLINK_THEME || theme.name === DYNAMIC_THEME || theme.colors.length === 0) return 'legacy';
+  const name = REMOVED_THEME_FALLBACKS[theme.name] ?? theme.name;
+  if (name === ALL_OFF_THEME) return 'off';
+  if (name === HOLIDAY_SCENES_THEME) return 'native';
+  if (name === BEAT_BLINK_THEME || name === DYNAMIC_THEME) return 'legacy';
+  // Empty palette normally means Dynamic-style legacy; remapped names stay on their planned fallback.
+  if (theme.colors.length === 0 && !REMOVED_THEME_FALLBACKS[theme.name]) return 'legacy';
   return 'planned';
 }
 
@@ -132,9 +154,8 @@ export function planShow(input: PlanShowInput): Effect[] {
  * Some exported scripts group simultaneous identical calls to local lights into one Home Assistant call
  * (`groupCalls`). Planned shows (every palette theme and Scene Choreography) and any show with Pulse Lock cues group;
  * the designer's call estimate and the YAML export both ask this one function, so the displayed count equals the
- * exported script. Beat Blink, Dynamic, Holiday Scenes and Music Visualizer shows keep the earlier one-call-per-light
- * export. Grouping never changes which calls run (see `yarn check:groupedcalls`), only how many `- service:` entries
- * hold them.
+ * exported script. Beat Blink, Dynamic, and Holiday Scenes keep the earlier one-call-per-light export. Grouping never
+ * changes which calls run (see `yarn check:groupedcalls`), only how many `- service:` entries hold them.
  */
 export function shouldGroupCalls(show: { theme: Pick<ColorTheme, 'name' | 'colors'> | null | undefined; effects: readonly Effect[] }): boolean {
   if (show.effects.some(effect => effect.parameters.pulseLock || effect.parameters.visualConcept || effect.parameters.moment)) {

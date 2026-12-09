@@ -150,18 +150,11 @@ export const COLOR_THEMES: ColorTheme[] = [
       { r: 255, g: 180, b: 40 }
     ],
     description: 'Follows the song structure and the house: quiet parts breathe, medium parts chase across the scene, loud parts hit every zone on the beat'
-  },
-  {
-    name: 'Hardware Music Visualizer',
-    colors: [
-      { r: 255, g: 0, b: 128 },
-      { r: 0, g: 128, b: 255 }
-    ],
-    description: 'Govee hardware music mode on Govee strips/bulbs plus LIFX beat pulses, with very few commands'
   }
+  // "Hardware Music Visualizer" removed (device mic ≠ browser audio). Old shows remap via resolveColorTheme().
 ];
 
-/** The theme a new show starts with: Scene Choreography (premade scenes and music modes, few commands). */
+/** The theme a new show starts with: Scene Choreography (section-led looks, few commands). */
 export const DEFAULT_COLOR_THEME: ColorTheme =
   COLOR_THEMES.find(theme => theme.name === 'Scene Choreography') ?? COLOR_THEMES[0];
 

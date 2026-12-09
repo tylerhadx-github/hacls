@@ -12,11 +12,8 @@
     <div v-if="open" class="lyrics-body">
       <p class="lyrics-note">
         Fetch timed lyrics (LRCLIB lookup, or Whisper when installed) or import a file. When a word matches the
-        short color list (red, green, blue, white, gold, …), Scene Choreography adds a flash on your local-LAN RGB
-        lights. Use ↻ Regenerate after lyrics land.
-      </p>
-      <p v-if="themeName && themeName !== 'Scene Choreography'" class="lyrics-warn">
-        The selected theme is “{{ themeName }}”. Color-word cues apply when generating with Scene Choreography.
+        short color list (red, green, blue, white, gold, …), Generate adds a flash on your local-LAN RGB lights
+        for any theme (except All Off). Use ↻ Regenerate after lyrics land.
       </p>
       <p class="lyrics-note">
         Color words: {{ colorWordList }}.
@@ -131,8 +128,6 @@ import {
   postSessionLyricsFetch,
   postSessionLyricsWhisper,
 } from '../services/haSessionApi';
-
-defineProps<{ themeName?: string }>();
 
 const timelineStore = useTimelineStore();
 const audioStore = useAudioStore();
@@ -340,12 +335,6 @@ const fetchWhisper = async () => {
   color: #a0a0a0;
   font-size: 13px;
   line-height: 1.4;
-}
-
-.lyrics-warn {
-  margin: 0;
-  color: #ffb4ac;
-  font-size: 13px;
 }
 
 .drop-box {

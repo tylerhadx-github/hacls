@@ -1,6 +1,7 @@
 /**
  * Show Composer — Base + Motion (choreograph) then Accent Moments, then one thin/space pass,
- * then optional visual concepts and Pulse Lock. Keeps planned shows deterministic.
+ * then optional visual concepts and Pulse Lock, then palette-locked strip motion (Scroll/Wave).
+ * Keeps planned shows deterministic.
  *
  * Deliberately does not import `planShow.ts` (that module calls into this one).
  */
@@ -20,6 +21,7 @@ import {
   type MomentReport,
   type ShowMoment
 } from './momentLibrary';
+import { applyLockedStripMotion } from './lockedStripMotion';
 import type { ShowSection } from './songStructure';
 
 const SCENE_CHOREOGRAPHY_THEME = 'Scene Choreography';
@@ -65,7 +67,7 @@ export interface ComposeOptions {
 
 /**
  * Full planned-show compose path.
- * Order: Song Plan → choreograph (base+motion) → Moments → thin → space → concepts → Pulse Lock.
+ * Order: Song Plan → choreograph (base+motion) → Moments → thin → space → concepts → Pulse Lock → strip motion.
  */
 export function composePlannedShow(rawInput: ComposerInput, options: ComposeOptions = {}): ComposedShow {
   const input: ComposerInput = { ...rawInput, lights: showLights(rawInput.lights) };
@@ -144,9 +146,21 @@ export function composePlannedShow(rawInput: ComposerInput, options: ComposeOpti
 
   const showPlanSummary = formatSongPlanSummary(songPlan, input.theme.name);
 
+  // Strip motion after Pulse Lock (or after concepts when pulses are off): resting strip cues get
+  // Scroll/Wave/PianoKeys in palette colours; flash cues stay whole-strip. Cue count unchanged.
+  const withStripMotion = (effects: Effect[]): Effect[] => {
+    if (!locked) return effects;
+    return applyLockedStripMotion({
+      effects,
+      lights: input.lights,
+      sections: songPlan.sections,
+      palette: input.theme.colors
+    }).effects;
+  };
+
   if (!input.pulseLock?.enabled) {
     return {
-      effects: conceptual.effects,
+      effects: withStripMotion(conceptual.effects),
       pulse: null,
       concept: conceptual.report,
       songPlan,
@@ -172,7 +186,7 @@ export function composePlannedShow(rawInput: ComposerInput, options: ComposeOpti
   });
 
   return {
-    effects: pulsed.effects,
+    effects: withStripMotion(pulsed.effects),
     pulse: pulsed.report,
     concept: conceptual.report,
     songPlan,

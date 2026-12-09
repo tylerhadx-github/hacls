@@ -71,3 +71,7 @@ dev/ha-config/
 
 frontend/.yarn/cache/
 dev/ha-config-hacs/
+
+# Local HA ops / live exports (entity ids, host paths — never commit)
+.ha-exports/
+**/__pycache__/

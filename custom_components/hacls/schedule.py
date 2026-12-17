@@ -6,10 +6,9 @@ import asyncio
 import json
 import logging
 from dataclasses import dataclass, field
-from datetime import UTC, datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any, Callable
-from zoneinfo import ZoneInfo
 
 from homeassistant.components import mqtt
 from homeassistant.config_entries import ConfigEntry
@@ -128,12 +127,9 @@ def _parse_hhmmss(value: str) -> tuple[int, int, int]:
     return hour, minute, second
 
 
-def _local_tz(hass: HomeAssistant) -> ZoneInfo | timezone:
-    name = hass.config.time_zone or "UTC"
-    try:
-        return ZoneInfo(name)
-    except Exception:  # noqa: BLE001
-        return UTC
+def _local_tz(hass: HomeAssistant):
+    """HA's default timezone; already resolved, so this does not hit disk."""
+    return dt_util.get_default_time_zone()
 
 
 def window_bounds(
@@ -316,6 +312,18 @@ class ScheduleService:
             )
 
         self._schedule, self._settings = await self.hass.async_add_executor_job(_load)
+        if self._schedule.get("loopMode") == LOOP_MODE_HA_AUTOMATION:
+            # HACLS no longer owns or writes HA automations; the MQTT scheduler runs the night.
+            migrated = {**self._schedule, "loopMode": LOOP_MODE_MQTT_PUBLISHER}
+            self._schedule = normalize_schedule(migrated)
+
+            def _save_migrated() -> None:
+                save_schedule_sync(schedule_path(root), self._schedule)
+
+            await self.hass.async_add_executor_job(_save_migrated)
+            _LOGGER.info(
+                "HACLS migrated schedule loopMode from ha_automation to mqtt_publisher"
+            )
         self._apply_idle_state()
         self._arm_window_watch()
         if self._schedule.get("enabled") and not self._manual_stopped:
@@ -338,9 +346,17 @@ class ScheduleService:
         self._schedule = await self.hass.async_add_executor_job(
             load_schedule_sync, schedule_path(root)
         )
-        if self._loop_mode() == LOOP_MODE_HA_AUTOMATION:
-            self._cancel_timer()
-            self._apply_idle_state()
+        if self._schedule.get("loopMode") == LOOP_MODE_HA_AUTOMATION:
+            migrated = {**self._schedule, "loopMode": LOOP_MODE_MQTT_PUBLISHER}
+            self._schedule = normalize_schedule(migrated)
+
+            def _save_migrated() -> None:
+                save_schedule_sync(schedule_path(root), self._schedule)
+
+            await self.hass.async_add_executor_job(_save_migrated)
+            _LOGGER.info(
+                "HACLS migrated schedule loopMode from ha_automation to mqtt_publisher"
+            )
         self._notify()
 
     def _loop_mode(self) -> str:
@@ -348,7 +364,8 @@ class ScheduleService:
         return mode if mode in LOOP_MODES else LOOP_MODE_MQTT_PUBLISHER
 
     def is_ha_automation_mode(self) -> bool:
-        return self._loop_mode() == LOOP_MODE_HA_AUTOMATION
+        # Runtime loop is always the in-integration MQTT scheduler.
+        return False
 
     async def async_save_schedule(self, data: dict[str, Any]) -> dict[str, Any]:
         # Preserve haLoop fingerprint unless the caller explicitly sends a dict.
@@ -359,6 +376,11 @@ class ScheduleService:
         if isinstance(existing_ha, dict) and not isinstance(incoming.get("haLoop"), dict):
             incoming["haLoop"] = existing_ha
         normalized = normalize_schedule(incoming)
+        if normalized.get("loopMode") == LOOP_MODE_HA_AUTOMATION:
+            raise ScheduleError(
+                "HA-owned loop writes are disabled. HACLS runs the nightly loop "
+                "itself. Copy generated YAML from preview if you want an automation."
+            )
         await self._async_validate_loop_mode_transition(
             normalized, confirm_loop_mode=confirm_mode
         )
@@ -472,10 +494,110 @@ class ScheduleService:
     def get_schedule(self) -> dict[str, Any]:
         return dict(self._schedule)
 
+    def playlist_index(self) -> int:
+        return int(self._index)
+
+    def set_playlist_index(self, value: int) -> None:
+        playlist = list(self._schedule.get("playlist") or [])
+        limit = max(0, len(playlist) - 1) if playlist else 0
+        self._index = max(0, min(int(value), limit))
+        self._notify()
+
     def _topic(self) -> str:
         merged = {**(self.entry.data or {}), **(self.entry.options or {})}
         topic = merged.get(CONF_MQTT_TOPIC) or DEFAULT_MQTT_PLAY_TOPIC
         return topic if isinstance(topic, str) and topic.strip() else DEFAULT_MQTT_PLAY_TOPIC
+
+    def _resolve_show_payload(self, show_id: str) -> tuple[str, float, str]:
+        """Return (show_id, duration_seconds, mqtt_payload) or raise ScheduleError."""
+        root = hacls_root(self.hass)
+        index = list_library_sync(root)
+        row = next((s for s in index.get("shows", []) if s.get("id") == show_id), None)
+        try:
+            show = get_show_sync(root, show_id)
+        except LibraryError:
+            show = None
+        if show is None and row is None:
+            raise ScheduleError(f"Unknown show '{show_id}'")
+
+        payload: str | None = None
+        if isinstance(row, dict) and isinstance(row.get("payload"), str) and row["payload"].strip():
+            payload = row["payload"].strip()
+        if show and isinstance(show.get("mqttTopic"), str) and show["mqttTopic"].strip():
+            payload = show["mqttTopic"].strip()
+        if show and isinstance(show.get("payload"), str) and show["payload"].strip():
+            payload = show["payload"].strip()
+
+        topic = self._topic()
+        # Bad imports sometimes stored the play topic as the payload — fall back to mappings.
+        if not payload or payload == topic or "/" in payload:
+            from .nowplaying import load_mappings
+
+            mappings = load_mappings(root / "song-mappings.json")
+            audio = None
+            if isinstance(row, dict) and isinstance(row.get("audioFileName"), str):
+                audio = row["audioFileName"]
+            if show and isinstance(show.get("audioFileName"), str):
+                audio = show["audioFileName"]
+            name = None
+            if isinstance(row, dict) and isinstance(row.get("name"), str):
+                name = row["name"]
+            slug = show_id.removeprefix("show_").casefold()
+            for mapping in mappings:
+                if audio and mapping.filename == audio:
+                    payload = mapping.payload
+                    break
+                if name and mapping.title.casefold() == name.casefold():
+                    payload = mapping.payload
+                    break
+                if mapping.payload.casefold() == slug or mapping.filename.casefold().startswith(
+                    slug
+                ):
+                    payload = mapping.payload
+                    break
+        if not payload:
+            payload = show_id
+
+        duration = 0.0
+        if isinstance(row, dict) and isinstance(row.get("duration"), (int, float)):
+            duration = float(row["duration"])
+        if show and isinstance(show.get("duration"), (int, float)):
+            duration = float(show["duration"])
+        if duration <= 0:
+            duration = DEFAULT_SONG_DURATION_SECONDS
+        return show_id, duration, payload
+
+    async def async_play_once(self, show_id: str) -> dict[str, Any]:
+        """Publish one show's MQTT play payload without enabling the nightly loop."""
+        if not isinstance(show_id, str) or not show_id.strip():
+            raise ScheduleError("showId is required")
+        show_id = show_id.strip()
+
+        def _resolve() -> tuple[str, float, str]:
+            return self._resolve_show_payload(show_id)
+
+        resolved_id, duration, payload = await self.hass.async_add_executor_job(_resolve)
+        topic = self._topic()
+        try:
+            await mqtt.async_publish(self.hass, topic, payload, qos=0, retain=False)
+        except Exception as err:  # noqa: BLE001
+            _LOGGER.exception("HACLS play-once failed to publish")
+            raise ScheduleError(f"Could not publish play payload: {err}") from err
+
+        _LOGGER.info(
+            "HACLS play-once: %s → topic %s payload %s (loop unchanged)",
+            resolved_id,
+            topic,
+            payload[:64],
+        )
+        return {
+            "ok": True,
+            "showId": resolved_id,
+            "payload": payload,
+            "topic": topic,
+            "duration": duration,
+            "scheduleEnabled": bool(self._schedule.get("enabled")),
+        }
 
     def _cancel_timer(self) -> None:
         if self._timer is not None:
@@ -607,6 +729,23 @@ class ScheduleService:
             except ScheduleError as err:
                 self._notify()
                 return {"ok": False, "reason": str(err), "state": self._state}
+            # Kill sticks: flip schedule.enabled / switch.hacls_schedule off.
+            if self._schedule.get("enabled"):
+                updated = {**self._schedule, "enabled": False}
+                root = hacls_root(self.hass)
+
+                def _save() -> None:
+                    ensure_storage_dirs(root)
+                    save_schedule_sync(schedule_path(root), normalize_schedule(updated))
+
+                await self.hass.async_add_executor_job(_save)
+                self._schedule = normalize_schedule(updated)
+                self._state = SCHEDULE_STATE_IDLE
+                self._manual_stopped = False
+        np = (self.hass.data.get(DOMAIN) or {}).get(DATA_NOWPLAYING)
+        clear = getattr(np, "clear_playback", None)
+        if callable(clear):
+            clear()
         self._notify()
         return {"ok": True, "state": self._state}
 

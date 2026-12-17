@@ -283,7 +283,7 @@ def _local_faster_whisper() -> bool:
 
 async def async_whisper_available(hass: HomeAssistant) -> tuple[bool, str | None, str]:
     """Return (ok, error_hint, mode) where mode is local|sidecar|none."""
-    if _local_faster_whisper():
+    if await hass.async_add_executor_job(_local_faster_whisper):
         return True, None, "local"
     session = async_get_clientsession(hass)
     try:
@@ -460,9 +460,12 @@ async def async_start_whisper_job(
                         timeout=float(WHISPER_TIMEOUT_SEC),
                     )
                 else:
-                    with tempfile.NamedTemporaryFile(delete=False, suffix=suffix) as tmp:
-                        tmp.write(data)
-                        tmp_path = tmp.name
+                    def _write_tmp() -> str:
+                        with tempfile.NamedTemporaryFile(delete=False, suffix=suffix) as tmp:
+                            tmp.write(data)
+                            return tmp.name
+
+                    tmp_path = await hass.async_add_executor_job(_write_tmp)
                     words = await asyncio.wait_for(
                         hass.async_add_executor_job(_run_faster_whisper, tmp_path),
                         timeout=float(WHISPER_TIMEOUT_SEC),
@@ -492,10 +495,13 @@ async def async_start_whisper_job(
                 )
             finally:
                 if tmp_path:
-                    try:
-                        Path(tmp_path).unlink(missing_ok=True)
-                    except OSError:
-                        pass
+                    def _unlink(path: str = tmp_path) -> None:
+                        try:
+                            Path(path).unlink(missing_ok=True)
+                        except OSError:
+                            pass
+
+                    await hass.async_add_executor_job(_unlink)
 
     hass.async_create_task(_runner())
     return {"jobId": job_id, "status": "queued", "source": "whisper", "mode": mode}

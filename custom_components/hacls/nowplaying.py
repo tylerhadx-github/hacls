@@ -265,6 +265,15 @@ class NowPlayingService:
         self._schedule_end(now)
         self._notify()
 
+    def clear_playback(self) -> None:
+        """Clear current song so public/now-playing shows idle (schedule kill)."""
+        self._cancel_end_timer()
+        self._payload = None
+        self._song_filename = None
+        self._song_start = _UTC_MIN
+        self._last_update = datetime.now(UTC)
+        self._notify()
+
     async def async_stop(self) -> None:
         """Cancel timers on unload."""
         self._cancel_end_timer()

@@ -14,7 +14,8 @@
     </section>
 
     <section class="card" aria-live="polite">
-      <p v-if="status === 'connecting'" class="muted">Connecting…</p>
+      <p v-if="!visitorToken" class="muted">This visitor page needs the link from HACLS Settings.</p>
+      <p v-else-if="status === 'connecting'" class="muted">Connecting…</p>
       <p v-else-if="status === 'waiting'" class="muted">Waiting for the show to start.</p>
       <template v-else>
         <p v-if="status === 'ended'" class="label">Last song</p>
@@ -74,6 +75,7 @@ interface PublicNowPlaying {
 type Status = 'connecting' | 'waiting' | 'playing' | 'ended';
 
 const POLL_MS = 2000;
+const visitorToken = new URLSearchParams(window.location.search).get('token') || '';
 const END_GUARD_SEC = 0.12;
 const HOUSE_TICK_MS = 33;
 const HOUSE_IDLE_TIMEOUT_MS = 2000;
@@ -226,7 +228,10 @@ const formatTime = (sec: number) => {
 
 const fetchState = async () => {
   try {
-    const res = await fetch('/api/hacls/public/nowplaying', { credentials: 'same-origin' });
+    if (!visitorToken) throw new Error('Missing visitor token');
+    const res = await fetch(`/api/hacls/public/${encodeURIComponent(visitorToken)}/nowplaying`, {
+      credentials: 'same-origin',
+    });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const data = (await res.json()) as PublicNowPlaying;
     state.value = data;
@@ -247,7 +252,7 @@ const fetchState = async () => {
 };
 
 const audioUrlFor = (filename: string) =>
-  `/api/hacls/public/audio/${encodeURIComponent(filename.replace(/^.*[/\\]/, ''))}`;
+  `/api/hacls/public/${encodeURIComponent(visitorToken)}/audio/${encodeURIComponent(filename.replace(/^.*[/\\]/, ''))}`;
 
 const syncAudio = async () => {
   const el = audioEl.value;
@@ -299,8 +304,12 @@ watch([status, playKey, audioEnabled], () => {
 });
 
 onMounted(() => {
-  void fetchState();
-  pollTimer = window.setInterval(() => void fetchState(), POLL_MS);
+  if (visitorToken) {
+    void fetchState();
+    pollTimer = window.setInterval(() => void fetchState(), POLL_MS);
+  } else {
+    hasLoaded.value = true;
+  }
   tickTimer = window.setInterval(() => {
     tickNow.value = performance.now();
   }, 250);

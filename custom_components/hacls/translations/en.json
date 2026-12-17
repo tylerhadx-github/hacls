@@ -127,7 +127,12 @@
     },
     "switch": {
       "schedule": {
-        "name": "Schedule"
+        "name": "Playlist schedule"
+      }
+    },
+    "number": {
+      "playlist_index": {
+        "name": "Playlist index"
       }
     }
   }

@@ -38,7 +38,7 @@ from .schedule import ScheduleService
 from .settings import async_load_settings
 from .storage_paths import ensure_storage_dirs, hacls_root
 
-PLATFORMS: list[Platform] = [Platform.SENSOR, Platform.SWITCH]
+PLATFORMS: list[Platform] = [Platform.SENSOR, Platform.SWITCH, Platform.NUMBER]
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -111,7 +111,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             StaticPathConfig(STATIC_PUBLIC_URL_PATH, str(_PUBLIC_WWW_DIR), cache_headers=False),
         ]
         await hass.http.async_register_static_paths(static_paths)
-        await hass.async_add_executor_job(async_register_views, hass)
+        async_register_views(hass)
         domain_data[_STATIC_REGISTERED] = True
 
     settings = await async_load_settings(hass)

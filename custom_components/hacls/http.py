@@ -51,7 +51,7 @@ from .ha_playlist_loop import (
 )
 from .legacy_import import LegacyImportError, async_detect_legacy, async_import_legacy
 from .packs import async_list_packs
-from .public_access import audio_allowed, settings_audio_serving
+from .public_access import audio_allowed, settings_audio_serving, visitor_token_ok
 from .schedule import ScheduleError, ScheduleService, validate_schedule_body
 from .settings import (
     SettingsError,
@@ -267,6 +267,7 @@ class HaclsScriptConfigView(HomeAssistantView):
 
     async def get(self, request: web.Request, object_id: str) -> web.Response:  # noqa: N802
         """Return `{alias, sequence, mode}` for the script, or 404 when it is not stored."""
+        _assert_admin(request)
         hass: HomeAssistant = request.app["hass"]
         config = await hass.async_add_executor_job(_read_script_config, hass, object_id)
         if config is None:
@@ -282,6 +283,7 @@ class HaclsConfigView(HomeAssistantView):
     requires_auth = True
 
     async def get(self, request: web.Request) -> web.Response:  # noqa: N802
+        _assert_admin(request)
         hass: HomeAssistant = request.app["hass"]
         settings = await async_load_settings(hass)
         entry = _hacls_entry(hass)
@@ -342,6 +344,26 @@ class HaclsConfigView(HomeAssistantView):
         return self.json(merged_config(settings, entry))
 
 
+class HaclsVisitorTokenView(HomeAssistantView):
+    """Mint a new visitor-page token. Old URLs stop working."""
+
+    url = "/api/hacls/visitor/token"
+    name = "hacls:visitor_token"
+    requires_auth = True
+
+    async def post(self, request: web.Request) -> web.Response:  # noqa: N802
+        _assert_admin(request)
+        from .public_access import new_visitor_token
+
+        hass: HomeAssistant = request.app["hass"]
+        settings = await async_load_settings(hass)
+        settings["visitorPageEnabled"] = True
+        settings["visitorToken"] = new_visitor_token()
+        await async_save_settings(hass, settings)
+        entry = _hacls_entry(hass)
+        return self.json(merged_config(settings, entry))
+
+
 class HaclsNowPlayingView(HomeAssistantView):
     """Live now-playing state from the MQTT play topic (authenticated)."""
 
@@ -360,23 +382,31 @@ class HaclsNowPlayingView(HomeAssistantView):
         return self.json(service.build_state(include_position=True))
 
 
-class HaclsPublicNowPlayingView(HomeAssistantView):
-    """Public camelCase now-playing (no auth)."""
+async def _require_visitor_token(hass: HomeAssistant, token: str) -> dict[str, Any]:
+    """Load settings and reject missing/disabled/mismatched visitor tokens."""
+    settings = await async_load_settings(hass)
+    if not visitor_token_ok(settings, token):
+        raise web.HTTPNotFound(text="Visitor page is not available")
+    return settings
 
-    url = "/api/hacls/public/nowplaying"
+
+class HaclsPublicNowPlayingView(HomeAssistantView):
+    """Public camelCase now-playing, gated by the visitor-page token."""
+
+    url = "/api/hacls/public/{token}/nowplaying"
     name = "hacls:public_nowplaying"
     requires_auth = False
 
-    async def get(self, request: web.Request) -> web.Response:  # noqa: N802
+    async def get(self, request: web.Request, token: str) -> web.Response:  # noqa: N802
         hass: HomeAssistant = request.app["hass"]
         from .nowplaying import NowPlayingService
         from .public_access import effective_audio_serving
 
+        settings = await _require_visitor_token(hass, token)
         service = (hass.data.get(DOMAIN) or {}).get(DATA_NOWPLAYING)
         if not isinstance(service, NowPlayingService):
             raise web.HTTPServiceUnavailable(text="HACLS now-playing is not ready")
         payload = service.build_state(include_position=True)
-        settings = await async_load_settings(hass)
         payload["audioServing"] = effective_audio_serving(
             settings_audio_serving(settings),
             _entry_access_mode(hass),
@@ -595,15 +625,15 @@ class HaclsLibraryAudioView(HomeAssistantView):
 
 
 class HaclsPublicAudioView(HomeAssistantView):
-    """Public audio stream gated by audioServing policy."""
+    """Public audio stream gated by visitor token and audioServing policy."""
 
-    url = "/api/hacls/public/audio/{filename}"
+    url = "/api/hacls/public/{token}/audio/{filename}"
     name = "hacls:public_audio"
     requires_auth = False
 
-    async def get(self, request: web.Request, filename: str) -> web.StreamResponse:  # noqa: N802
+    async def get(self, request: web.Request, token: str, filename: str) -> web.StreamResponse:  # noqa: N802
         hass: HomeAssistant = request.app["hass"]
-        settings = await async_load_settings(hass)
+        settings = await _require_visitor_token(hass, token)
         mode = settings_audio_serving(settings)
         access_mode = _entry_access_mode(hass)
         allowed, reason = audio_allowed(mode, request, access_mode=access_mode)
@@ -756,6 +786,34 @@ class HaclsScheduleStopView(HomeAssistantView):
         if service is None:
             raise web.HTTPServiceUnavailable(text="HACLS schedule is not ready")
         return self.json(await service.async_stop())
+
+
+class HaclsSchedulePlayView(HomeAssistantView):
+    """POST play one library show via MQTT (does not enable the nightly loop)."""
+
+    url = "/api/hacls/schedule/play"
+    name = "hacls:schedule_play"
+    requires_auth = True
+
+    async def post(self, request: web.Request) -> web.Response:  # noqa: N802
+        _assert_admin(request)
+        hass: HomeAssistant = request.app["hass"]
+        service = _schedule_service(hass)
+        if service is None:
+            raise web.HTTPServiceUnavailable(text="HACLS schedule is not ready")
+        try:
+            body = await request.json()
+        except Exception as err:
+            raise web.HTTPBadRequest(text="Expected a JSON object with showId") from err
+        if not isinstance(body, dict):
+            raise web.HTTPBadRequest(text="Expected a JSON object with showId")
+        show_id = body.get("showId") or body.get("show_id")
+        if not isinstance(show_id, str):
+            raise web.HTTPBadRequest(text="showId is required")
+        try:
+            return self.json(await service.async_play_once(show_id))
+        except ScheduleError as err:
+            raise web.HTTPBadRequest(text=str(err)) from err
 
 
 class HaclsHaLoopPreviewView(HomeAssistantView):
@@ -1000,6 +1058,7 @@ def async_register_views(hass: HomeAssistant) -> None:
         HaclsScriptsView,
         HaclsScriptConfigView,
         HaclsConfigView,
+        HaclsVisitorTokenView,
         HaclsNowPlayingView,
         HaclsPublicNowPlayingView,
         HaclsAnalyzeView,
@@ -1011,6 +1070,7 @@ def async_register_views(hass: HomeAssistant) -> None:
         HaclsScheduleView,
         HaclsScheduleStartView,
         HaclsScheduleStopView,
+        HaclsSchedulePlayView,
         HaclsHaLoopPreviewView,
         HaclsHaLoopApplyView,
         HaclsHaLoopBackupsView,

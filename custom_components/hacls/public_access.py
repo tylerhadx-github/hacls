@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import hmac
 import ipaddress
 import logging
+import secrets
 from typing import Any
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from aiohttp import web
 
@@ -13,6 +16,7 @@ from .const import (
     AUDIO_SERVING_LAN_ONLY,
     AUDIO_SERVING_OFF,
     AUDIO_SERVING_PUBLIC_OK,
+    VISITOR_PAGE_PATH,
 )
 
 _LOGGER = logging.getLogger(__name__)
@@ -111,3 +115,59 @@ def settings_audio_serving(settings: dict[str, Any]) -> str:
     if value in (AUDIO_SERVING_OFF, AUDIO_SERVING_LAN_ONLY, AUDIO_SERVING_PUBLIC_OK):
         return value
     return AUDIO_SERVING_OFF
+
+
+def new_visitor_token() -> str:
+    """Return a URL-safe token with at least 128 bits of entropy."""
+    return secrets.token_urlsafe(32)
+
+
+def visitor_page_enabled(settings: dict[str, Any]) -> bool:
+    return settings.get("visitorPageEnabled") is True and bool(settings_visitor_token(settings))
+
+
+def settings_visitor_token(settings: dict[str, Any]) -> str:
+    token = settings.get("visitorToken")
+    return token.strip() if isinstance(token, str) else ""
+
+
+def tokens_match(expected: str, provided: str) -> bool:
+    """Constant-time compare; False when either side is empty or lengths differ."""
+    if not expected or not provided:
+        return False
+    left = expected.encode("utf-8")
+    right = provided.encode("utf-8")
+    if len(left) != len(right):
+        hmac.compare_digest(left, left)
+        return False
+    return hmac.compare_digest(left, right)
+
+
+def visitor_token_ok(settings: dict[str, Any], provided: str | None) -> bool:
+    if not visitor_page_enabled(settings):
+        return False
+    return tokens_match(settings_visitor_token(settings), provided or "")
+
+
+def visitor_page_url(token: str, *, base: str | None = None) -> str:
+    """Visitor SPA URL with the token in the query string."""
+    path = f"{VISITOR_PAGE_PATH}?token={token}"
+    if not base:
+        return path
+    parts = urlsplit(base)
+    if parts.scheme and parts.netloc:
+        query = dict(parse_qsl(parts.query, keep_blank_values=True))
+        query["token"] = token
+        spa_path = parts.path if parts.path and parts.path != "/" else VISITOR_PAGE_PATH
+        if not spa_path.endswith("/") and spa_path.endswith("public"):
+            spa_path = f"{spa_path}/"
+        return urlunsplit((parts.scheme, parts.netloc, spa_path or VISITOR_PAGE_PATH, urlencode(query), ""))
+    return path
+
+
+def ensure_visitor_token(settings: dict[str, Any]) -> dict[str, Any]:
+    """Enable-time helper: keep an existing token, otherwise mint one."""
+    if settings_visitor_token(settings):
+        return settings
+    settings["visitorToken"] = new_visitor_token()
+    return settings

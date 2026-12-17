@@ -8,7 +8,7 @@
   "timeZone": "ha",
   "mqtt": { "playTopic": "christmas/lights/play" },
   "playlistLoop": { "id": "", "alias": "Christmas Playlist Loop" },
-  "playlistIndexEntity": "input_number.christmas_playlist_index",
+  "playlistIndexEntity": "number.hacls_playlist_index",
   "offAutomation": { "id": "", "alias": "" },
   "gapSeconds": 5,
   "playerBaseUrl": "",

@@ -28,6 +28,8 @@ from .const import (
     DEFAULT_MQTT_PLAY_TOPIC,
     DEFAULT_SCHEDULE_END,
 )
+from .public_access import new_visitor_token as new_token
+from .public_access import visitor_page_url
 from .storage_paths import ensure_storage_dirs, hacls_root, settings_path
 
 _LOGGER = logging.getLogger(__name__)
@@ -53,7 +55,9 @@ def default_settings() -> dict[str, Any]:
         "scriptPrefix": "light_show_",
         "playlistLoopAlias": "Christmas Playlist Loop",
         "playlistLoop": {"id": "", "alias": "Christmas Playlist Loop"},
-        "playlistIndexEntity": "input_number.christmas_playlist_index",
+        "playlistIndexEntity": "number.hacls_playlist_index",
+        "visitorPageEnabled": False,
+        "visitorToken": "",
     }
 
 
@@ -147,9 +151,14 @@ def normalize_settings(
         out["scriptPrefix"] = raw["scriptPrefix"]
     if isinstance(raw.get("playlistLoopAlias"), str):
         out["playlistLoopAlias"] = raw["playlistLoopAlias"]
-    # Optional: discovered input_number entity for the legacy playlist index.
+    # Playlist index entity used by exported HA loop YAML.
     if isinstance(raw.get("playlistIndexEntity"), str) and raw["playlistIndexEntity"].strip():
         out["playlistIndexEntity"] = raw["playlistIndexEntity"].strip()
+    if isinstance(raw.get("visitorPageEnabled"), bool):
+        out["visitorPageEnabled"] = raw["visitorPageEnabled"]
+    token = raw.get("visitorToken")
+    if isinstance(token, str):
+        out["visitorToken"] = token.strip()
     # Additive playlistLoop { id, alias } — keeps playlistLoopAlias in sync.
     playlist_loop = raw.get("playlistLoop")
     if isinstance(playlist_loop, dict):
@@ -235,6 +244,14 @@ def validate_and_build_settings(
         merged_input["showWindow"] = sw
 
     settings = normalize_settings(merged_input, defaults=default_settings())
+    # Clients may toggle the visitor page, but they must not choose the token.
+    existing_token = ""
+    if isinstance(existing, dict) and isinstance(existing.get("visitorToken"), str):
+        existing_token = existing["visitorToken"].strip()
+    if settings.get("visitorPageEnabled") is True:
+        settings["visitorToken"] = existing_token or new_token()
+    else:
+        settings["visitorToken"] = existing_token
 
     audio = settings.get("audioServing")
     if audio not in AUDIO_SERVING_MODES:
@@ -299,6 +316,12 @@ def merged_config(
         data[CONF_DOMAIN] = merged.get(CONF_DOMAIN)
         data[CONF_PLAYER_URL] = merged.get(CONF_PLAYER_URL)
         data[CONF_MQTT_TOPIC] = merged.get(CONF_MQTT_TOPIC) or DEFAULT_MQTT_PLAY_TOPIC
+        token = data.get("visitorToken") if isinstance(data.get("visitorToken"), str) else ""
+        if data.get("visitorPageEnabled") is True and token:
+            base = merged.get(CONF_PLAYER_URL) if isinstance(merged.get(CONF_PLAYER_URL), str) else None
+            data["visitorPageUrl"] = visitor_page_url(token, base=base)
+        else:
+            data["visitorPageUrl"] = None
         data["paths"] = {
             "settings": f"config/hacls/settings.json",
             "schedule": f"config/hacls/schedule.json",
@@ -317,7 +340,9 @@ async def async_load_settings(hass: HomeAssistant) -> dict[str, Any]:
         ensure_storage_dirs(root)
         return load_settings_sync(path)
 
-    return await hass.async_add_executor_job(_load)
+    data = await hass.async_add_executor_job(_load)
+    hass.data.setdefault("hacls", {})["settings"] = data
+    return data
 
 
 async def async_save_settings(hass: HomeAssistant, data: dict[str, Any]) -> None:
@@ -330,6 +355,7 @@ async def async_save_settings(hass: HomeAssistant, data: dict[str, Any]) -> None
         save_settings_sync(path, data)
 
     await hass.async_add_executor_job(_save)
+    hass.data.setdefault("hacls", {})["settings"] = data
 
 
 def coerce_audio_for_access(audio_serving: str, access_mode: str) -> str:

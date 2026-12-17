@@ -39,10 +39,10 @@ Full freeze (APIs, `config/hacls/` layout, MQTT, tabs, entities, audio policy, s
 | Concern | Contract summary |
 | --- | --- |
 | Library | `config/hacls/library/{index.json,shows/,audio/}`; authenticated CRUD; `SavedShow` unchanged |
-| Public page | `/hacls_static/public/` + `GET /api/hacls/public/nowplaying`; audio gated by `audioServing` |
+| Public page | Opt-in `/hacls_static/public/?token=…` + `GET /api/hacls/public/{token}/nowplaying`; audio gated by token and `audioServing` |
 | Settings | Panel Settings tab + HA Configure; `settings.json` + entry options |
 | House packs | Bundled `www/packs/<id>/pack.json` + `meshProfile` (≥3 packs) |
 | Wizard | Extended config flow + in-panel checklist; Lovelace iframe/`preview3d` non-blocking |
 | Schedule | `schedule.json` + `switch.hacls_schedule` / `sensor.hacls_schedule`; default `loopMode: mqtt_publisher` |
 | Legacy import (0.6.3) | Admin `GET/POST /api/hacls/legacy/{detect,import}` → library stubs + mappings + schedule playlist; never rewrites HA YAML; see [`docs/delivery/hacls-legacy-setup-import.md`](delivery/hacls-legacy-setup-import.md) |
-| HA-owned loop (0.6.5) | Opt-in `loopMode: ha_automation`; preview/apply/backup via Automation Config API; ADR-010; dual-fire forbidden |
+| Playlist loop | In-integration MQTT scheduler. Preview can show generated YAML; HACLS does not write `automations.yaml`. Dual-fire still warned if an HA loop is on. |

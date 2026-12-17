@@ -59,7 +59,16 @@ class HaclsPublicPageUrlSensor(SensorEntity):
     @property
     def native_value(self) -> str:
         """The URL, or "Not set" when there is none."""
-        return self._url or "Not set"
+        from .const import DOMAIN
+        from .public_access import visitor_page_enabled, visitor_page_url
+
+        settings = (self.hass.data.get(DOMAIN) or {}).get("settings")
+        if not isinstance(settings, dict):
+            settings = {}
+        if visitor_page_enabled(settings):
+            token = str(settings.get("visitorToken") or "")
+            return visitor_page_url(token, base=self._url)
+        return "Not set"
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:

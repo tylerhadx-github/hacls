@@ -2,40 +2,17 @@
   <div class="panel-page">
     <header class="panel-header">
       <h2>Schedule</h2>
-      <p>
-        Playlist of library show ids. Choose whether HACLS’s interim MQTT publisher or a visible Home Assistant
-        automation owns the nightly loop.
-      </p>
+      <p>Nightly playlist order, Start / Stop, and Play once to try a song.</p>
     </header>
 
     <p v-if="!SESSION_MODE" class="hint">Schedule control requires the HACLS panel session.</p>
     <p v-if="statusMsg" class="status" :class="statusMsg.kind" role="status">{{ statusMsg.message }}</p>
 
-    <p
-      v-if="SESSION_MODE && legacyDetecting && !showLegacyBanner"
-      class="status info"
-      role="status"
-    >
-      Scanning Home Assistant for an existing playlist setup… (first scan can take a bit)
-    </p>
-    <p
-      v-else-if="SESSION_MODE && legacyStatus && !showLegacyBanner"
-      class="status"
-      :class="legacyStatus.kind"
-      role="status"
-    >
-      {{ legacyStatus.message }}
-    </p>
-    <div v-else-if="SESSION_MODE && legacyDetect && !legacyDetect.detected && !legacyDetecting" class="legacy-miss">
-      <p class="muted">No existing Christmas playlist setup detected.</p>
-      <button class="secondary small" :disabled="legacyDetecting" @click="runLegacyDetect">Re-scan</button>
-    </div>
-
     <section v-if="showLegacyBanner" class="legacy-banner" aria-labelledby="legacy-banner-title">
-      <h3 id="legacy-banner-title">Existing setup detected</h3>
+      <h3 id="legacy-banner-title">Import existing playlist</h3>
       <p class="legacy-lead">
-        Home Assistant already has a Christmas light playlist. Import it into HACLS library and schedule without
-        rewriting your HA automations.
+        Home Assistant already has a Christmas playlist. Import songs into the HACLS library without rewriting your
+        automations.
       </p>
 
       <div v-if="legacyDetect?.songs?.length" class="legacy-block">
@@ -59,8 +36,7 @@
       </div>
 
       <p v-if="legacyDetect?.dualFireRisk" class="legacy-warn" role="status">
-        Dual-fire risk: the Home Assistant playlist loop is still enabled. Import will leave the HACLS schedule
-        disabled until you turn that loop off in HA.
+        Your HA playlist loop is still on. Import will leave Schedule off so nothing double-plays.
       </p>
 
       <ul v-if="legacyDetect?.warnings?.length" class="legacy-warnings">
@@ -79,57 +55,8 @@
       </div>
     </section>
 
-    <section v-if="SESSION_MODE" class="mode-section" aria-labelledby="loop-mode-title">
-      <h3 id="loop-mode-title">Loop ownership</h3>
-      <fieldset class="mode-fieldset" :disabled="!SESSION_MODE || modeSaving">
-        <legend class="sr-only">Loop mode</legend>
-        <label class="mode-option">
-          <input
-            v-model="selectedLoopMode"
-            type="radio"
-            value="mqtt_publisher"
-            :disabled="modeSaving"
-            @change="onLoopModeChange"
-          />
-          <span>
-            <strong>HACLS MQTT publisher (interim)</strong>
-            <span class="mode-desc">Current 0.6 behavior: HACLS publishes play payloads inside the show window.</span>
-          </span>
-        </label>
-        <label class="mode-option">
-          <input
-            v-model="selectedLoopMode"
-            type="radio"
-            value="ha_automation"
-            :disabled="modeSaving"
-            @change="onLoopModeChange"
-          />
-          <span>
-            <strong>Home Assistant automation (recommended)</strong>
-            <span class="mode-desc">
-              Visible automation in Settings → Automations. Preview &amp; apply writes it; the MQTT publisher stays idle.
-            </span>
-          </span>
-        </label>
-      </fieldset>
-    </section>
-
     <div class="status-card" v-if="SESSION_MODE">
       <div><strong>Status:</strong> {{ schedule.status || (schedule.enabled ? 'waiting' : 'idle') }}</div>
-      <p v-if="isHaMode" class="hint ha-safe" role="status">
-        Dual-fire is not possible in HA automation mode: the MQTT publisher does not run. Enable toggles the HA
-        automation only.
-      </p>
-      <p v-else class="hint" :class="{ 'dual-fire-strong': dualFireRisk }">
-        <template v-if="dualFireRisk">
-          Dual-fire risk is active: disable your Home Assistant playlist-loop automation before enabling this
-          switch, or MQTT play payloads may publish twice.
-        </template>
-        <template v-else>
-          If you still use a Home Assistant playlist-loop automation, turn it off before enabling this switch so MQTT
-          play payloads are not published twice.
-        </template>
-      </p>
       <div v-if="schedule.current_show_id"><strong>Current:</strong> {{ schedule.current_show_id }}</div>
       <div v-if="schedule.next_show_id"><strong>Next:</strong> {{ schedule.next_show_id }}</div>
       <div v-if="schedule.ends_at"><strong>Ends at:</strong> {{ schedule.ends_at }}</div>
@@ -138,7 +65,7 @@
       </div>
       <div v-if="isHaMode && haLoopSummary" class="ha-loop-meta">
         <div class="ha-loop-row">
-          <strong>HA loop:</strong>
+          <strong>Automation:</strong>
           <span>{{ haLoopSummary }}</span>
           <span v-if="schedule.haLoop?.drift" class="drift-badge" title="Live automation differs from last HACLS write">
             Drift
@@ -152,17 +79,33 @@
           </span>
         </div>
       </div>
+      <p v-if="dualFireRisk" class="hint dual-fire-strong" role="status">
+        Turn off your HA playlist automation before using Start here, or songs may play twice.
+      </p>
     </div>
 
-    <label class="checkbox">
-      <input v-model="schedule.enabled" type="checkbox" :disabled="!SESSION_MODE" />
-      <span v-if="isHaMode">Enable HA playlist-loop automation (does not auto-start until you check this)</span>
-      <span v-else>Enable schedule loop</span>
-    </label>
-    <p v-if="isHaMode" class="hint enable-hint">
-      This checkbox turns the managed Home Assistant automation on or off. Switching into HA mode never enables it
-      for you.
-    </p>
+    <div class="run-block" v-if="SESSION_MODE">
+      <label class="checkbox">
+        <input
+          :checked="schedule.enabled"
+          type="checkbox"
+          :disabled="!SESSION_MODE || acting"
+          @change="onEnabledToggle"
+        />
+        <span>Schedule on</span>
+      </label>
+      <div class="loop-controls" role="group" aria-label="Schedule run controls">
+        <button class="secondary" :disabled="!SESSION_MODE || acting" @click="startLoop">
+          {{ acting ? 'Working…' : 'Start' }}
+        </button>
+        <button class="danger" :disabled="!SESSION_MODE || acting" @click="stopLoop">
+          Stop
+        </button>
+      </div>
+      <p class="muted loop-controls-hint">
+        Start runs the nightly loop. Stop turns it off and clears now-playing. Play on a row tries one song only.
+      </p>
+    </div>
 
     <section class="playlist">
       <div class="toolbar">
@@ -179,6 +122,14 @@
             <option v-for="opt in libraryIds" :key="opt" :value="opt">{{ opt }}</option>
             <option v-if="!libraryIds.includes(id)" :value="id">{{ id }} (missing)</option>
           </select>
+          <button
+            class="small secondary"
+            :disabled="!SESSION_MODE || playingId === id"
+            :title="`Play ${id} once (does not start the nightly loop)`"
+            @click="playOnce(id)"
+          >
+            {{ playingId === id ? 'Playing…' : 'Play' }}
+          </button>
           <button class="small secondary" :disabled="index === 0" @click="move(index, -1)">↑</button>
           <button class="small secondary" :disabled="index >= schedule.playlist.length - 1" @click="move(index, 1)">↓</button>
           <button class="small danger" @click="removeAt(index)">Remove</button>
@@ -194,40 +145,29 @@
       </div>
     </section>
 
-    <section v-if="SESSION_MODE && isHaMode" class="ha-apply-section" aria-labelledby="ha-apply-title">
-      <div class="toolbar">
-        <h3 id="ha-apply-title">Home Assistant loop</h3>
-        <button class="secondary small" :disabled="previewing || applying" @click="runPreview">
-          {{ previewing ? 'Previewing…' : 'Preview' }}
-        </button>
-      </div>
+    <div class="actions">
+      <button :disabled="!SESSION_MODE || saving" @click="save">
+        {{ saving ? 'Saving…' : 'Save playlist' }}
+      </button>
+      <button
+        v-if="SESSION_MODE"
+        class="secondary"
+        :disabled="previewing"
+        @click="runPreview"
+      >
+        {{ previewing ? 'Generating…' : 'Show HA loop YAML' }}
+      </button>
+    </div>
+
+    <details v-if="SESSION_MODE && haPreview" class="advanced-block" open>
+      <summary>Generated Home Assistant loop YAML</summary>
       <p class="hint">
-        Playlist edits are not written to the HA automation until you preview and confirm apply. Legacy import never
-        rewrites HA.
+        HACLS runs the nightly loop itself and does not write automations.yaml. Copy this YAML if you want an
+        HA-owned loop.
       </p>
 
       <div v-if="haPreview" class="preview-card">
-        <div class="preview-head">
-          <strong>
-            {{
-              haPreview.action === 'adopt'
-                ? 'Adopt existing automation'
-                : haPreview.action === 'create'
-                  ? 'Create new automation'
-                  : 'Cannot manage yet'
-            }}
-          </strong>
-          <span v-if="haPreview.drift" class="drift-badge">Drift</span>
-        </div>
-        <p v-if="haPreview.message" class="preview-msg">{{ haPreview.message }}</p>
-        <ul class="preview-meta">
-          <li v-if="haPreview.alias"><strong>Alias:</strong> {{ haPreview.alias }}</li>
-          <li v-if="haPreview.entityId"><strong>Entity:</strong> {{ haPreview.entityId }}</li>
-          <li v-if="haPreview.configId"><strong>Config id:</strong> {{ haPreview.configId }}</li>
-          <li><strong>Expect SHA:</strong> {{ haPreview.expectSha256 }}</li>
-          <li><strong>Backup before write:</strong> {{ haPreview.backupNeeded ? 'yes' : 'no' }}</li>
-          <li><strong>Writable:</strong> {{ haPreview.writable ? 'yes' : 'no' }}</li>
-        </ul>
+        <p class="preview-msg">Copy the YAML below into Home Assistant if you want an HA-owned loop.</p>
         <ul v-if="haPreview.vocabularyNotes.length" class="legacy-warnings">
           <li v-for="(note, i) in haPreview.vocabularyNotes" :key="`vn-${i}`">{{ note }}</li>
         </ul>
@@ -243,78 +183,67 @@
             </li>
           </ul>
         </div>
-        <label v-if="haPreview.drift || schedule.haLoop?.drift" class="checkbox force-overwrite">
-          <input v-model="forceHandEditOverwrite" type="checkbox" />
-          Overwrite hand-edits in Home Assistant (I understand HA UI changes will be lost)
-        </label>
+        <textarea
+          v-if="haPreview.generatedYaml"
+          class="yaml-export"
+          readonly
+          rows="16"
+          :value="haPreview.generatedYaml"
+        ></textarea>
         <div class="legacy-actions">
-          <button
-            :disabled="!canApplyHaLoop"
-            @click="runApply"
-          >
-            {{ applying ? 'Applying…' : 'Preview & apply to HA' }}
+          <button class="secondary" :disabled="!haPreview.generatedYaml" @click="copyGeneratedYaml">
+            Copy YAML
           </button>
         </div>
       </div>
-      <p v-else class="muted">Run Preview to see adopt vs create, drift, and the generated automation before writing.</p>
+    </details>
 
-      <div v-if="backups.length" class="backup-block">
-        <strong>Backups</strong>
-        <ul class="backup-list">
-          <li v-for="b in backups" :key="b.backupId" class="backup-row">
-            <span>{{ b.savedAt || b.backupId }}{{ b.alias ? ` · ${b.alias}` : '' }}</span>
-            <button
-              class="small secondary"
-              :disabled="restoringId === b.backupId"
-              @click="runRestore(b)"
-            >
-              {{ restoringId === b.backupId ? 'Restoring…' : 'Restore' }}
-            </button>
-          </li>
-        </ul>
-      </div>
-    </section>
-
-    <div class="actions">
-      <button :disabled="!SESSION_MODE || saving" @click="save">
-        {{ saving ? 'Saving…' : isHaMode ? 'Save playlist' : 'Save schedule' }}
-      </button>
-      <button
-        v-if="isHaMode && !haPreview"
-        class="secondary"
-        :disabled="!SESSION_MODE || previewing || applying"
-        @click="runPreview"
+    <details v-if="SESSION_MODE" class="advanced-block">
+      <summary>Advanced</summary>
+      <p class="hint">
+        HACLS runs the nightly loop from its own scheduler. Keep any existing HA playlist automation off so songs
+        do not play twice.
+      </p>
+      <p
+        v-if="SESSION_MODE && legacyDetecting && !showLegacyBanner"
+        class="status info"
+        role="status"
       >
-        {{ previewing ? 'Previewing…' : 'Preview & apply to HA' }}
-      </button>
-      <button class="secondary" :disabled="!SESSION_MODE || acting" @click="startLoop">
-        {{ isHaMode ? 'Enable / start HA loop' : 'Start now' }}
-      </button>
-      <button class="danger" :disabled="!SESSION_MODE || acting" @click="stopLoop">
-        {{ isHaMode ? 'Disable HA loop' : 'Stop' }}
-      </button>
-    </div>
+        Scanning Home Assistant for an existing playlist setup…
+      </p>
+      <div
+        v-else-if="SESSION_MODE && legacyDetect && !legacyDetect.detected && !legacyDetecting && !showLegacyBanner"
+        class="legacy-miss"
+      >
+        <p class="muted">No existing Christmas playlist setup detected.</p>
+        <button class="secondary small" :disabled="legacyDetecting" @click="runLegacyDetect">Re-scan</button>
+      </div>
+      <p
+        v-else-if="SESSION_MODE && legacyStatus && !showLegacyBanner"
+        class="status"
+        :class="legacyStatus.kind"
+        role="status"
+      >
+        {{ legacyStatus.message }}
+      </p>
+    </details>
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref, watch } from 'vue';
+import { computed, onMounted, reactive, ref } from 'vue';
 import {
   SESSION_MODE,
-  fetchSessionHaLoopBackups,
   fetchSessionHaLoopPreview,
   fetchSessionLegacyDetect,
   fetchSessionLibrary,
   fetchSessionSchedule,
-  postSessionHaLoopApply,
-  postSessionHaLoopRestore,
   postSessionLegacyImport,
+  postSessionSchedulePlay,
   postSessionScheduleStart,
   postSessionScheduleStop,
   putSessionSchedule,
   type LegacyDetectResponse,
-  type ScheduleLoopMode,
-  type SessionHaLoopBackupMeta,
   type SessionHaLoopPreview,
   type SessionSchedule,
 } from '../services/haSessionApi';
@@ -322,10 +251,8 @@ import {
 const loading = ref(false);
 const saving = ref(false);
 const acting = ref(false);
-const modeSaving = ref(false);
+const playingId = ref<string | null>(null);
 const previewing = ref(false);
-const applying = ref(false);
-const restoringId = ref<string | null>(null);
 const addId = ref('');
 const libraryIds = ref<string[]>([]);
 const statusMsg = ref<{ kind: 'success' | 'error' | 'info'; message: string } | null>(null);
@@ -335,10 +262,7 @@ const legacyDetecting = ref(false);
 const legacyImporting = ref(false);
 const legacyStatus = ref<{ kind: 'success' | 'error' | 'info'; message: string } | null>(null);
 
-const selectedLoopMode = ref<ScheduleLoopMode>('mqtt_publisher');
 const haPreview = ref<SessionHaLoopPreview | null>(null);
-const forceHandEditOverwrite = ref(false);
-const backups = ref<SessionHaLoopBackupMeta[]>([]);
 
 const schedule = reactive<SessionSchedule>({
   version: 1,
@@ -359,13 +283,6 @@ const haLoopSummary = computed(() => {
   const entity = loop.entityId || loop.configId;
   if (!entity) return alias;
   return `${alias} (${entity})`;
-});
-
-const canApplyHaLoop = computed(() => {
-  if (!haPreview.value || applying.value || previewing.value) return false;
-  if (haPreview.value.action === 'blocked' || !haPreview.value.writable) return false;
-  if ((haPreview.value.drift || schedule.haLoop?.drift) && !forceHandEditOverwrite.value) return false;
-  return true;
 });
 
 const showLegacyBanner = computed(() => {
@@ -437,7 +354,6 @@ const apply = (data: SessionSchedule) => {
   schedule.next_show_id = data.next_show_id;
   schedule.playlist_index = data.playlist_index;
   schedule.ends_at = data.ends_at;
-  selectedLoopMode.value = schedule.loopMode;
 };
 
 /** Snapshot for PUT /schedule (playlist copied so the editor can keep mutating). */
@@ -450,16 +366,6 @@ const scheduleForPut = (overrides: Partial<SessionSchedule> = {}): SessionSchedu
   haLoop: schedule.haLoop,
   ...overrides,
 });
-
-watch(
-  () => schedule.loopMode,
-  (mode) => {
-    if (mode !== 'ha_automation') {
-      haPreview.value = null;
-      forceHandEditOverwrite.value = false;
-    }
-  },
-);
 
 const runLegacyDetect = async () => {
   if (!SESSION_MODE) return;
@@ -511,18 +417,6 @@ const runLegacyImport = async () => {
   }
 };
 
-const loadBackups = async () => {
-  if (!SESSION_MODE || schedule.loopMode !== 'ha_automation') {
-    backups.value = [];
-    return;
-  }
-  try {
-    backups.value = await fetchSessionHaLoopBackups();
-  } catch {
-    backups.value = [];
-  }
-};
-
 const refresh = async () => {
   if (!SESSION_MODE) return;
   loading.value = true;
@@ -530,7 +424,6 @@ const refresh = async () => {
     const [sched, library] = await Promise.all([fetchSessionSchedule(), fetchSessionLibrary()]);
     apply(sched);
     libraryIds.value = library.shows.map((s) => s.id);
-    await loadBackups();
   } catch (err) {
     statusMsg.value = {
       kind: 'error',
@@ -538,56 +431,6 @@ const refresh = async () => {
     };
   } finally {
     loading.value = false;
-  }
-};
-
-const onLoopModeChange = async () => {
-  if (!SESSION_MODE) return;
-  const next = selectedLoopMode.value;
-  const prev = schedule.loopMode;
-  if (next === prev) return;
-
-  const confirmMsg =
-    next === 'ha_automation'
-      ? 'Switch to Home Assistant automation mode?\n\n' +
-        'The MQTT publisher will stop. The HA loop stays off until you enable it (or use Start). ' +
-        'You must Preview & apply if the loop is not already managed.'
-      : 'Switch back to the HACLS MQTT publisher?\n\n' +
-        'Disable the HA playlist-loop automation first. Enabling the publisher while the HA loop is on is blocked (dual-fire).';
-  if (!window.confirm(confirmMsg)) {
-    selectedLoopMode.value = prev;
-    return;
-  }
-
-  modeSaving.value = true;
-  statusMsg.value = null;
-  try {
-    // Never auto-enable on mode switch — keep current enabled flag as-is.
-    const saved = await putSessionSchedule(scheduleForPut({ loopMode: next }), {
-      confirmLoopMode: true,
-    });
-    apply({ ...schedule, ...saved, loopMode: saved.loopMode || next });
-    statusMsg.value = {
-      kind: 'success',
-      message:
-        next === 'ha_automation'
-          ? 'Loop mode set to Home Assistant automation. Preview & apply when ready; enable stays as you set it.'
-          : 'Loop mode set to HACLS MQTT publisher.',
-    };
-    if (next === 'ha_automation') {
-      await loadBackups();
-    } else {
-      haPreview.value = null;
-      backups.value = [];
-    }
-  } catch (err) {
-    selectedLoopMode.value = prev;
-    statusMsg.value = {
-      kind: 'error',
-      message: err instanceof Error ? err.message : 'Could not change loop mode.',
-    };
-  } finally {
-    modeSaving.value = false;
   }
 };
 
@@ -618,15 +461,9 @@ const save = async () => {
     apply({ ...schedule, ...saved });
     statusMsg.value = {
       kind: 'success',
-      message: isHaMode.value
-        ? 'Playlist saved in HACLS. Use Preview & apply to update the HA automation.'
-        : 'Schedule saved.',
+      message: 'Schedule saved.',
     };
-    if (isHaMode.value) {
-      // Playlist change invalidates a prior preview SHA.
-      haPreview.value = null;
-      forceHandEditOverwrite.value = false;
-    }
+    haPreview.value = null;
   } catch (err) {
     statusMsg.value = {
       kind: 'error',
@@ -641,7 +478,6 @@ const runPreview = async () => {
   if (!SESSION_MODE) return;
   previewing.value = true;
   statusMsg.value = null;
-  forceHandEditOverwrite.value = false;
   try {
     // Persist playlist first so preview uses the editor contents.
     const saved = await putSessionSchedule(scheduleForPut());
@@ -649,7 +485,7 @@ const runPreview = async () => {
     haPreview.value = await fetchSessionHaLoopPreview();
     statusMsg.value = {
       kind: 'info',
-      message: 'Preview ready. Review adopt/create details, then apply to write the HA automation.',
+      message: 'YAML ready. Copy it into Home Assistant if you want an HA-owned loop.',
     };
   } catch (err) {
     haPreview.value = null;
@@ -662,85 +498,14 @@ const runPreview = async () => {
   }
 };
 
-const runApply = async () => {
-  if (!SESSION_MODE || !haPreview.value || !canApplyHaLoop.value) return;
-  const confirmMsg =
-    haPreview.value.action === 'create'
-      ? 'Create the HACLS-managed playlist-loop automation in Home Assistant?'
-      : 'Apply the generated playlist loop to the adopted Home Assistant automation? A backup is taken first.';
-  if (!window.confirm(confirmMsg)) return;
-
-  applying.value = true;
-  statusMsg.value = null;
+const copyGeneratedYaml = async () => {
+  const yaml = haPreview.value?.generatedYaml;
+  if (!yaml) return;
   try {
-    const hasDrift = haPreview.value.drift || schedule.haLoop?.drift;
-    const result = await postSessionHaLoopApply({
-      confirm: true,
-      expectSha256: haPreview.value.expectSha256,
-      forceHandEditOverwrite: hasDrift ? forceHandEditOverwrite.value : undefined,
-      // BE does not auto-set loopMode; opt in so apply lands in ha_automation with enable left off.
-      setLoopMode: true,
-      forceOutsideWindow: schedule.forceOutsideWindow ? true : undefined,
-    });
-    if (result.schedule) apply(result.schedule);
-    else await refresh();
-    // Contract: do not auto-enable after apply — leave enabled as returned / operator-controlled.
-    haPreview.value = null;
-    forceHandEditOverwrite.value = false;
-    await loadBackups();
-    const warn = result.warnings?.[0] ? ` ${result.warnings[0]}` : '';
-    const fallback = result.ok
-      ? 'HA playlist loop applied. Enable the automation when you want the night to run.'
-      : 'HA loop apply did not succeed.';
-    statusMsg.value = {
-      kind: result.ok ? 'success' : 'error',
-      message: (result.message || fallback) + warn,
-    };
-  } catch (err) {
-    statusMsg.value = {
-      kind: 'error',
-      message: err instanceof Error ? err.message : 'Could not apply the HA loop.',
-    };
-  } finally {
-    applying.value = false;
-  }
-};
-
-const runRestore = async (backup: SessionHaLoopBackupMeta) => {
-  if (!SESSION_MODE) return;
-  const expectSha =
-    schedule.haLoop?.lastWrittenSha256 ||
-    haPreview.value?.expectSha256 ||
-    'absent';
-  if (
-    !window.confirm(
-      `Restore backup ${backup.backupId}? This overwrites the live HA automation (same expectSha / running guards as apply).`,
-    )
-  ) {
-    return;
-  }
-  restoringId.value = backup.backupId;
-  statusMsg.value = null;
-  try {
-    const result = await postSessionHaLoopRestore({
-      backupId: backup.backupId,
-      expectSha256: expectSha,
-      confirm: true,
-    });
-    if (result.schedule) apply(result.schedule);
-    else await refresh();
-    haPreview.value = null;
-    statusMsg.value = {
-      kind: result.ok ? 'success' : 'error',
-      message: result.message || (result.ok ? 'Backup restored.' : 'Restore did not succeed.'),
-    };
-  } catch (err) {
-    statusMsg.value = {
-      kind: 'error',
-      message: err instanceof Error ? err.message : 'Could not restore backup.',
-    };
-  } finally {
-    restoringId.value = null;
+    await navigator.clipboard.writeText(yaml);
+    statusMsg.value = { kind: 'success', message: 'Generated YAML copied.' };
+  } catch {
+    statusMsg.value = { kind: 'error', message: 'Could not copy YAML. Select the text and copy it manually.' };
   }
 };
 
@@ -750,7 +515,7 @@ const startLoop = async () => {
     await postSessionScheduleStart(false);
     statusMsg.value = {
       kind: 'success',
-      message: isHaMode.value ? 'HA loop enable/start requested.' : 'Start requested.',
+      message: isHaMode.value ? 'Schedule turned on.' : 'Start requested.',
     };
     await refresh();
   } catch (err) {
@@ -769,7 +534,7 @@ const stopLoop = async () => {
     await postSessionScheduleStop();
     statusMsg.value = {
       kind: 'success',
-      message: isHaMode.value ? 'HA loop disable requested.' : 'Stop requested.',
+      message: isHaMode.value ? 'Schedule killed (loop off, now-playing cleared).' : 'Stop requested.',
     };
     await refresh();
   } catch (err) {
@@ -779,6 +544,33 @@ const stopLoop = async () => {
     };
   } finally {
     acting.value = false;
+  }
+};
+
+const onEnabledToggle = async (event: Event) => {
+  const checked = (event.target as HTMLInputElement | null)?.checked === true;
+  if (checked === schedule.enabled) return;
+  if (checked) await startLoop();
+  else await stopLoop();
+  // Re-sync checkbox if start/stop failed or refresh changed state.
+  (event.target as HTMLInputElement).checked = schedule.enabled;
+};
+
+const playOnce = async (showId: string) => {
+  playingId.value = showId;
+  try {
+    await postSessionSchedulePlay(showId);
+    statusMsg.value = {
+      kind: 'success',
+      message: `Playing ${showId} once (nightly schedule unchanged).`,
+    };
+  } catch (err) {
+    statusMsg.value = {
+      kind: 'error',
+      message: err instanceof Error ? err.message : 'Could not play that show.',
+    };
+  } finally {
+    playingId.value = null;
   }
 };
 
@@ -880,12 +672,23 @@ onMounted(() => {
   align-items: center;
   gap: 10px;
 }
-.mode-section {
-  margin: 18px 0 8px;
+.run-block {
+  margin: 8px 0 20px;
 }
-.mode-section h3 {
-  margin: 0 0 8px;
-  font-size: 15px;
+.advanced-block {
+  margin: 20px 0 8px;
+  padding: 12px 14px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.02);
+}
+.advanced-block > summary {
+  cursor: pointer;
+  font-weight: 600;
+  font-size: 14px;
+}
+.advanced-block[open] > summary {
+  margin-bottom: 12px;
 }
 .mode-fieldset {
   border: none;
@@ -894,6 +697,12 @@ onMounted(() => {
   display: flex;
   flex-direction: column;
   gap: 10px;
+}
+.mode-legend {
+  padding: 0;
+  margin: 0 0 8px;
+  font-size: 13px;
+  font-weight: 600;
 }
 .mode-option {
   display: flex;
@@ -939,13 +748,6 @@ onMounted(() => {
 .hint.dual-fire-strong {
   color: #ffcc8a;
 }
-.hint.ha-safe {
-  color: #8ff0b6;
-}
-.hint.enable-hint {
-  margin: -8px 0 16px;
-  font-size: 12px;
-}
 .ha-loop-meta {
   margin-top: 6px;
 }
@@ -985,6 +787,16 @@ onMounted(() => {
 .checkbox.force-overwrite {
   margin: 12px 0 4px;
   align-items: flex-start;
+}
+.loop-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin: 0 0 20px;
+}
+.loop-controls-hint {
+  font-size: 13px;
 }
 .toolbar {
   display: flex;
@@ -1085,5 +897,11 @@ onMounted(() => {
 button.small {
   padding: 6px 10px;
   font-size: 13px;
+}
+.yaml-export {
+  width: 100%;
+  margin-top: 12px;
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 12px;
 }
 </style>

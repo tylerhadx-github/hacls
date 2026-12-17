@@ -498,6 +498,7 @@ export interface SessionHaLoopPreview {
   backupNeeded: boolean;
   writable: boolean;
   generatedConfig?: Record<string, unknown> | null;
+  generatedYaml?: string;
   vocabularyNotes: string[];
   durationsUsed: Array<{ showId: string; durationSeconds: number; source?: string }>;
   warnings: string[];
@@ -681,6 +682,7 @@ const parseHaLoopPreview = (data: unknown): SessionHaLoopPreview => {
       : row.generatedConfig === null
         ? null
         : undefined,
+    generatedYaml: typeof row.generatedYaml === 'string' ? row.generatedYaml : undefined,
     vocabularyNotes: toStringArray(row.vocabularyNotes),
     durationsUsed,
     warnings: toStringArray(row.warnings),
@@ -810,6 +812,17 @@ export const postSessionScheduleStop = async (): Promise<void> => {
   }
 };
 
+/** Play one library show via MQTT without enabling the nightly schedule loop. */
+export const postSessionSchedulePlay = async (showId: string): Promise<void> => {
+  if (!SESSION_MODE || BASE === '') throw new Error('HACLS session mode is not available in this build.');
+  try {
+    await api.post('/hacls/schedule/play', { showId });
+  } catch (err: unknown) {
+    if (isSessionNotFound(err)) throw new Error('Schedule play API is not available yet (404).');
+    throw new Error(axiosMessage(err, 'Could not play that show.'));
+  }
+};
+
 /** `GET /api/hacls/schedule/ha-loop/preview` — resolve adopt/create; no writes. */
 export const fetchSessionHaLoopPreview = async (): Promise<SessionHaLoopPreview> => {
   if (!SESSION_MODE || BASE === '') throw new Error('HACLS session mode is not available in this build.');
@@ -825,6 +838,18 @@ export const fetchSessionHaLoopPreview = async (): Promise<SessionHaLoopPreview>
 };
 
 /** `POST /api/hacls/schedule/ha-loop/apply` — backup → write → set loopMode / fingerprint. */
+export const postSessionVisitorToken = async (): Promise<Record<string, unknown>> => {
+  if (!SESSION_MODE || BASE === '') throw new Error('HACLS session mode is not available in this build.');
+  try {
+    const { data } = await api.post('/hacls/visitor/token');
+    if (!isUsableBody(data)) throw new Error('HACLS returned unexpected visitor token data.');
+    return data as Record<string, unknown>;
+  } catch (err: unknown) {
+    if (isSessionNotFound(err)) throw new Error('Visitor token API is not available yet (404).');
+    throw new Error(axiosMessage(err, 'Could not regenerate the visitor token.'));
+  }
+};
+
 export const postSessionHaLoopApply = async (
   body: SessionHaLoopApplyRequest
 ): Promise<SessionHaLoopApplyResponse> => {

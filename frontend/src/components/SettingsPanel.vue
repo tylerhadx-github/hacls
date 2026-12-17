@@ -39,6 +39,26 @@
           <input v-model="form.player_url" type="text" autocomplete="off" placeholder="https://… or http://192.168…" />
         </label>
         <p class="field-hint">Suggested public SPA path on this HA host: <code>/hacls_static/public/</code></p>
+        <label class="checkbox">
+          <input v-model="form.visitorPageEnabled" type="checkbox" />
+          Enable visitor page
+        </label>
+        <p class="field-hint">
+          Off by default. When enabled, visitors need the tokenized URL below. Regenerating the token breaks old links.
+        </p>
+        <label v-if="form.visitorPageEnabled">
+          Visitor URL
+          <input :value="visitorUrl" type="text" readonly />
+        </label>
+        <button
+          v-if="SESSION_MODE && form.visitorPageEnabled"
+          type="button"
+          class="secondary"
+          :disabled="saving"
+          @click="regenerateVisitorToken"
+        >
+          Regenerate visitor token
+        </button>
       </fieldset>
 
       <fieldset>
@@ -129,6 +149,7 @@ import { computed, onMounted, reactive, ref } from 'vue';
 import {
   SESSION_MODE,
   fetchSessionConfig,
+  postSessionVisitorToken,
   putSessionConfig,
   type AudioServingMode,
 } from '../services/haSessionApi';
@@ -161,6 +182,8 @@ const form = reactive({
   gapSeconds: 5,
   lightStartupOffsetSeconds: 2,
   setupComplete: false,
+  visitorPageEnabled: false,
+  visitorPageUrl: '',
 });
 
 const startMode = computed({
@@ -169,6 +192,8 @@ const startMode = computed({
     form.showWindow.start.mode = mode;
   },
 });
+
+const visitorUrl = computed(() => form.visitorPageUrl || '');
 
 const clockStart = computed({
   get: () => form.showWindow.start.time || '17:30:00',
@@ -200,6 +225,8 @@ const applyConfig = (data: Record<string, unknown>) => {
   if (typeof data.gapSeconds === 'number') form.gapSeconds = data.gapSeconds;
   if (typeof data.lightStartupOffsetSeconds === 'number') form.lightStartupOffsetSeconds = data.lightStartupOffsetSeconds;
   if (typeof data.setupComplete === 'boolean') form.setupComplete = data.setupComplete;
+  form.visitorPageEnabled = data.visitorPageEnabled === true;
+  form.visitorPageUrl = typeof data.visitorPageUrl === 'string' ? data.visitorPageUrl : '';
   const sw = data.showWindow;
   if (sw && typeof sw === 'object') {
     const win = sw as Record<string, unknown>;
@@ -273,6 +300,7 @@ const save = async () => {
       access_mode: form.access_mode,
       domain: form.domain,
       player_url: form.player_url,
+      visitorPageEnabled: form.visitorPageEnabled,
     };
     const saved = await putSessionConfig(body);
     applyConfig(saved as Record<string, unknown>);
@@ -281,6 +309,24 @@ const save = async () => {
     saveStatus.value = {
       kind: 'error',
       message: err instanceof Error ? err.message : 'Could not save settings.',
+    };
+  } finally {
+    saving.value = false;
+  }
+};
+
+const regenerateVisitorToken = async () => {
+  if (!SESSION_MODE) return;
+  saving.value = true;
+  saveStatus.value = null;
+  try {
+    const saved = await postSessionVisitorToken();
+    applyConfig(saved);
+    saveStatus.value = { kind: 'success', message: 'Visitor token regenerated. Share the new URL.' };
+  } catch (err) {
+    saveStatus.value = {
+      kind: 'error',
+      message: err instanceof Error ? err.message : 'Could not regenerate the visitor token.',
     };
   } finally {
     saving.value = false;

@@ -30,7 +30,7 @@ class HaclsScheduleSwitch(SwitchEntity):
 
     _attr_has_entity_name = True
     _attr_translation_key = "schedule"
-    _attr_name = "Schedule"
+    _attr_name = "Playlist schedule"
     _attr_icon = "mdi:calendar-clock"
 
     def __init__(self, entry: ConfigEntry, service: ScheduleService) -> None:

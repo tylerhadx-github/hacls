@@ -23,7 +23,7 @@
 
 **HACLS** (Home Assistant Christmas / choreographed light shows) turns a song and the lights you already have in Home Assistant into a timed, music-synced show. Place fixtures on a 3D house, analyze the song, let the Director build a timeline, preview it, save it to the Library, and run nights from Schedule. It runs **inside** Home Assistant, so any light or switch entity HA knows can be part of the show — not a short brand allowlist. Local/LAN control is preferred when a local path exists.
 
-> **Status: 0.6.11, early.** Useful for building and running shows today; expect rough edges. Read [Before you rely on it](#before-you-rely-on-it).
+> **Status: 0.6.12, early.** Useful for building and running shows today; expect rough edges. Read [Before you rely on it](#before-you-rely-on-it).
 
 <p align="center">
   <img src="https://raw.githubusercontent.com/tylerhadx-github/hacls/main/docs/assets/designer-3d-house.png" alt="The HACLS Designer showing the 3D house at night" width="360">
@@ -55,8 +55,8 @@
 | **Make my show** | The Director builds colors and effects from the analysis and your lights (runs in the browser). |
 | **Notes & lyrics accents** | Onsets drive note-chase cues; fetch timed lyrics (LRCLIB lookup, optional Whisper) or import LRC/JSON → color-word flashes on Scene Choreography. |
 | **Library** | Shows and audio stored under `config/hacls/` on the HA host (not only the browser). |
-| **Schedule** | Nightly playlist + show window; default loop publishes play payloads over MQTT. Optional **HA-owned** loop writes a normal, editable Home Assistant automation (preview/apply with backup). |
-| **Visitor page** | In-package public SPA at `/hacls_static/public/` with now-playing JSON; optional song audio when you allow it. |
+| **Schedule** | Nightly playlist + show window. HACLS runs the loop itself over MQTT. Schedule can show generated HA loop YAML for you to paste; it does not write `automations.yaml`. |
+| **Visitor page** | Opt-in public SPA. Enable it in Settings and share the tokenized URL. Optional song audio when you allow it. |
 | **Any HA light/switch** | **Import from HA** — Zigbee, Matter, MQTT, Wi‑Fi, cloud bridges HA already has, helpers, … |
 
 ## Install
@@ -119,9 +119,10 @@ Details: [docs/lovelace/preview3d-iframe.md](docs/lovelace/preview3d-iframe.md).
 
 Visitors open the **in-package** page:
 
-- Page: `/hacls_static/public/` (use `…/index.html` if a bare directory URL is blocked)
-- Now playing: `GET /api/hacls/public/nowplaying`
-- Audio (optional): `GET /api/hacls/public/audio/{filename}` when Settings allow it
+- Turn the visitor page **on** in panel **Settings**. It is off until you do.
+- Page: `/hacls_static/public/?token=…` from the Visitor URL in Settings
+- Now playing: `GET /api/hacls/public/{token}/nowplaying`
+- Audio (optional): `GET /api/hacls/public/{token}/audio/{filename}` when Settings allow it
 
 **Configure** under **Settings → Devices & services → HACLS → Configure** (and the panel **Settings** tab):
 
@@ -141,11 +142,11 @@ If you already run per-song automations, a playlist-loop automation, and an inde
 
 - **Schedule → detect / import** can pull playlist order into HACLS as library stubs **without** rewriting your YAML or turning your loop off.
 - Keep your existing HA loop running while you explore; leave **`switch.hacls_schedule` off** so two systems do not publish play payloads at once.
-- From **0.6.5**, Schedule can optionally **preview/apply** an HA-owned playlist-loop automation (backup + confirm). Treat apply as a deliberate cutover.
+- Schedule can show generated playlist-loop YAML. HACLS does not write that YAML into Home Assistant; paste it yourself if you want an HA-owned loop.
 
 ## Before you rely on it
 
-- Early software: expect bugs; backup before HA-loop apply.
+- Early software: expect bugs; verify a full night on a non-critical install first.
 - Analysis needs **ffmpeg** on the HA host; **numpy** comes from the integration requirements.
 - Dense shows can stress cloud-only light APIs — prefer local/LAN entities when you can ([limits notes](.agents/skills/external-service-limits/limits.md)).
 - Do **not** run HACLS schedule publish and a separate HA playlist loop enabled at the same time.

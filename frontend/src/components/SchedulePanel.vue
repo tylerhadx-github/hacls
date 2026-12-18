@@ -103,7 +103,8 @@
         </button>
       </div>
       <p class="muted loop-controls-hint">
-        Start runs the nightly loop. Stop turns it off and clears now-playing. Play on a row tries one song only.
+        Start runs the nightly loop. Stop turns it off and clears now-playing.
+        Play now plays one song and its lights immediately, even before scheduled hours; the nightly schedule stays unchanged.
       </p>
     </div>
 
@@ -124,11 +125,11 @@
           </select>
           <button
             class="small secondary"
-            :disabled="!SESSION_MODE || playingId === id"
-            :title="`Play ${id} once (does not start the nightly loop)`"
+            :disabled="!SESSION_MODE || playingId !== null"
+            :title="`Play ${id} and its lights immediately, even outside scheduled hours`"
             @click="playOnce(id)"
           >
-            {{ playingId === id ? 'Playing…' : 'Play' }}
+            {{ playingId === id ? 'Starting…' : 'Play now' }}
           </button>
           <button class="small secondary" :disabled="index === 0" @click="move(index, -1)">↑</button>
           <button class="small secondary" :disabled="index >= schedule.playlist.length - 1" @click="move(index, 1)">↓</button>
@@ -557,9 +558,10 @@ const onEnabledToggle = async (event: Event) => {
 };
 
 const playOnce = async (showId: string) => {
+  if (playingId.value !== null) return;
   playingId.value = showId;
   try {
-    await postSessionSchedulePlay(showId);
+    await postSessionSchedulePlay(showId, true);
     statusMsg.value = {
       kind: 'success',
       message: `Playing ${showId} once (nightly schedule unchanged).`,

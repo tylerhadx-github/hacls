@@ -29,7 +29,7 @@
           <p>Drag & drop your audio file here</p>
           <p class="or">or</p>
           <button type="button" @click.stop="triggerFileInput">Browse Files</button>
-          <p class="file-info">Max size: 10MB | Max duration: 5 minutes</p>
+          <p class="file-info">Max size: 10MB | Max duration: {{ SESSION_MODE ? 15 : 5 }} minutes</p>
           <p class="file-info">If Browse Files does nothing (some browsers and policies block the file dialog without any error), drag the file onto this box. Dragging always works.</p>
         </div>
 
@@ -121,6 +121,7 @@
 </template>
 
 <script setup lang="ts">
+import { SESSION_MODE } from '../services/haSessionApi';
 import { ref } from 'vue';
 import { useAudioStore } from '../stores/audioStore';
 import { useTimelineStore } from '../stores/timelineStore';

@@ -1,5 +1,6 @@
 <template>
   <div class="effect-mapper-container">
+    <ShowAssistant v-if="SESSION_MODE" />
     <div class="card">
       <h2>Preview Your Light Show</h2>
       <p class="description">
@@ -115,6 +116,8 @@
 <script setup lang="ts">
 import { ref, computed, shallowRef, onMounted, onUnmounted, nextTick, watch, defineAsyncComponent } from 'vue';
 import HaLiveToggle from './HaLiveToggle.vue';
+import ShowAssistant from './ShowAssistant.vue';
+import { SESSION_MODE } from '../services/haSessionApi';
 import { useAudioStore } from '../stores/audioStore';
 import { useLightsStore } from '../stores/lightsStore';
 import { useTimelineStore } from '../stores/timelineStore';

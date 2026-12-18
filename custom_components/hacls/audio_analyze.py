@@ -22,7 +22,7 @@ import numpy as np
 _LOGGER = logging.getLogger(__name__)
 
 MAX_FILE_BYTES = 10 * 1024 * 1024
-MAX_DURATION_SECONDS = 300
+MAX_DURATION_SECONDS = 900
 ALLOWED_EXTENSIONS = {".mp3", ".wav", ".m4a", ".flac"}
 
 TIME_RESOLUTION_MS = 50

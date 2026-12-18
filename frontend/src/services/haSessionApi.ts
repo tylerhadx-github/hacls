@@ -89,6 +89,11 @@ export interface SessionEntity {
 
 const api = axios.create({ baseURL: BASE, withCredentials: true });
 
+export const fetchAssistantStatus = async (entityId: string, signal: AbortSignal): Promise<unknown> =>
+  (await api.get('/hacls/ai/status', { params: { entityId }, signal, timeout: 65000 })).data;
+export const postAssistantSuggestion = async (body: unknown, signal: AbortSignal): Promise<unknown> =>
+  (await api.post('/hacls/ai/suggest', body, { signal, timeout: 65000 })).data;
+
 api.interceptors.request.use((config) => {
   const token = readHaAccessToken();
   if (token) {
@@ -813,10 +818,13 @@ export const postSessionScheduleStop = async (): Promise<void> => {
 };
 
 /** Play one library show via MQTT without enabling the nightly schedule loop. */
-export const postSessionSchedulePlay = async (showId: string): Promise<void> => {
+export const postSessionSchedulePlay = async (showId: string, force = false): Promise<void> => {
   if (!SESSION_MODE || BASE === '') throw new Error('HACLS session mode is not available in this build.');
   try {
-    await api.post('/hacls/schedule/play', { showId });
+    const { data } = await api.post('/hacls/schedule/play', { showId, force });
+    if (!isUsableBody(data) || (data as { ok?: unknown }).ok !== true) {
+      throw new Error('Home Assistant did not confirm playback.');
+    }
   } catch (err: unknown) {
     if (isSessionNotFound(err)) throw new Error('Schedule play API is not available yet (404).');
     throw new Error(axiosMessage(err, 'Could not play that show.'));

@@ -51,6 +51,7 @@ from .ha_playlist_loop import (
 )
 from .legacy_import import LegacyImportError, async_detect_legacy, async_import_legacy
 from .packs import async_list_packs
+from .show_assistant import AssistantError, MAX_BODY, async_suggest, provider_status
 from .public_access import audio_allowed, settings_audio_serving, visitor_token_ok
 from .schedule import ScheduleError, ScheduleService, validate_schedule_body
 from .settings import (
@@ -203,6 +204,43 @@ def _analyze_lock(hass: HomeAssistant) -> asyncio.Lock:
         lock = asyncio.Lock()
         domain_data[DATA_ANALYZE_LOCK] = lock
     return lock
+
+
+class HaclsAiStatusView(HomeAssistantView):
+    url = "/api/hacls/ai/status"
+    name = "api:hacls:ai:status"
+    requires_auth = True
+
+    async def get(self, request):
+        _assert_admin(request)
+        try:
+            return web.json_response(provider_status(request.app["hass"], request.query.get("entityId")))
+        except AssistantError as err:
+            return web.json_response({"error": str(err)}, status=err.status)
+
+
+class HaclsAiSuggestView(HomeAssistantView):
+    url = "/api/hacls/ai/suggest"
+    name = "api:hacls:ai:suggest"
+    requires_auth = True
+
+    async def post(self, request):
+        _assert_admin(request)
+        try:
+            import json
+            chunks = bytearray()
+            async for chunk in request.content.iter_chunked(1024):
+                chunks.extend(chunk)
+                if len(chunks) > MAX_BODY:
+                    raise AssistantError("Suggestion request is too large.", 413)
+            try:
+                body = json.loads(chunks)
+            except (ValueError, UnicodeDecodeError):
+                raise AssistantError("Invalid suggestion JSON.") from None
+            result = await async_suggest(request.app["hass"], body, self.context(request))
+            return web.json_response(result)
+        except AssistantError as err:
+            return web.json_response({"error": str(err)}, status=err.status)
 
 
 class HaclsHealthView(HomeAssistantView):
@@ -1054,6 +1092,8 @@ def async_register_views(hass: HomeAssistant) -> None:
     """Register all HACLS views. Called once per Home Assistant run."""
     for view in (
         HaclsHealthView,
+        HaclsAiStatusView,
+        HaclsAiSuggestView,
         HaclsEntitiesView,
         HaclsScriptsView,
         HaclsScriptConfigView,

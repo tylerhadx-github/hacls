@@ -23,7 +23,7 @@
 
 **HACLS** (Home Assistant Christmas / choreographed light shows) turns a song and the lights you already have in Home Assistant into a timed, music-synced show. Place fixtures on a 3D house, analyze the song, let the Director build a timeline, preview it, save it to the Library, and run nights from Schedule. It runs **inside** Home Assistant, so any light or switch entity HA knows can be part of the show — not a short brand allowlist. Local/LAN control is preferred when a local path exists.
 
-> **Status: 0.6.12, early.** Useful for building and running shows today; expect rough edges. Read [Before you rely on it](#before-you-rely-on-it).
+> **Status: 0.6.13, early.** Useful for building and running shows today; expect rough edges. Read [Before you rely on it](#before-you-rely-on-it).
 
 <p align="center">
   <img src="https://raw.githubusercontent.com/tylerhadx-github/hacls/main/docs/assets/designer-3d-house.png" alt="The HACLS Designer showing the 3D house at night" width="360">
@@ -102,6 +102,18 @@ Open <http://localhost:8123>, create a user, add HACLS. Tear down with `docker c
 5. **Save to Library** — show + analysis live on the HA host.
 6. **Schedule** — build a playlist from Library shows, set the show window, keep the loop **off** until you are ready. Prefer one owner for the night: either HACLS’s MQTT publisher **or** an HA playlist-loop automation — not both.
 7. **Export / play** — export scripts as needed; play payloads go out on your MQTT play topic so now-playing (and the visitor page) update.
+
+### Ollama suggestions and early playback (0.6.13)
+
+Update HACLS to **0.6.13** in HACS and restart Home Assistant to load the integration and Designer.
+
+HACLS song analysis accepts up to **15 minutes (900 seconds) and 10 MiB**. The standalone .NET analyzer retains its five-minute limit.
+
+For optional suggestions, select an **Ollama AI Task** for data generation in Home Assistant **Settings > System > AI**. In the Designer **Preview** step, describe a look and choose **Suggest settings**. HACLS sends your prompt and a small song/settings summary, without audio, lyrics, or light entity IDs. It uses HA AI Task services without an MCP connection. The configured Ollama host/model may be remote.
+
+Review the suggested **theme, density, and variation**, choose **Apply settings**, then regenerate and preview with the usual controls. Applying a suggestion preserves light inclusion and existing cues; it does not install YAML or start lights. Missing or unsupported preferred tasks show an unavailable message.
+
+To show friends before scheduled hours, choose **Play now** on a **Schedule** playlist row. It runs that one song and its lights immediately, leaving the nightly schedule unchanged. Audio, scripts, and the song MQTT automation must already be installed. **Start** remains the normal nightly-loop control.
 
 ### Lovelace 3D preview (optional)
 
